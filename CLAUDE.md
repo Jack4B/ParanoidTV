@@ -1,0 +1,65 @@
+# CLAUDE.md — ParanoidTV
+
+## Projekt
+
+- **Nazwa:** ParanoidTV
+- **Cel:** Lekki, prywatny klient VPN/Proxy na Android TV (docelowo Leelbox L1: Android TV 12, 4 GB RAM, Realtek RTD1325).
+- **Stack:** Kotlin + Jetpack Compose for TV (`androidx.tv:tv-material`) + `libbox` (sing-box + `wireproxy-awg`) + `VpnService` + `EncryptedSharedPreferences` (Android Keystore).
+- **Baza:** Odchudzony fork `VPN4TV/vpn4tv-native` (branch `paranoidtv_initial_setup`).
+
+## Zasady nadrzędne
+
+1. **Lekkość:** Priorytet pod Leelbox L1 (4 GB RAM, Android TV 12) — zero zbędnych usług w tle, brak Room/WorkManager/Glance/Play Core.
+2. **Privacy-first:** Zero telemetrii, zero crash uploaderów, zero zdalnych API, zero logów na dysku (logi wyłącznie w buforze kołowym w RAM), `allowBackup="false"`, profile i klucze szyfrowane przez `EncryptedSharedPreferences` + Keystore.
+3. **100% pilot (D-Pad):** Duże, czytelne elementy, wyraźny focus border + subtelne skalowanie, logiczna nawigacja bez ślepych zaułków.
+4. **Bezpieczeństwo sieciowe:** Twardy Kill Switch, szyfrowany DNS (DoH z bootstrapem po IP, bez pętli), DNS Leak Protection (hijack port 53 → DoH), blokada IPv6 przy profilach IPv4, Split Tunneling.
+5. **Małe kroki:** Aktualizować ten plik po każdym ukończonym etapie.
+
+## Plan odchudzenia forka `VPN4TV/vpn4tv-native`
+
+### Do USUNIĘCIA
+- **Telegram i subskrypcje:** `TelegramLink`, `AddProfileScreen`, `HwidService`, `SubscriptionUpdater`, `UpdateProfileWork`, `QuickOffers`, `VpnEndedOffer`, `ConnectFeedback`, `UsageMilestones`, `androidx.work:work-runtime-ktx`.
+- **Play Core i zbędne komponenty mobilne/launcherowe:** `PlayUpdateChecker`, `ReviewPrompt`, `app-update-ktx`, `review`, `VpnWidget` (`glance-appwidget`), `VpnTileService`, `QuickControls`, `QuickToggle`, `QuickConnectChannel`, `QuickConnectReceiver`, `ChannelArtProvider` (`tvprovider`), `AppShortcuts`, `Adaptive` (`material3-adaptive-*`), `ProxyService`, `RestoreAgent`, `RestoredData`, `:baselineprofile`, `third_party/libxposed-api`, `app/geo.jks`, `app/release.keystore`, `app/src/main/play/`.
+- **Telemetria i logi na dysku:** `CrashUpload` (`bell.a4e.ar`), `JavaCrashReport`, `SupportReport`, `SupportNotes`, `SessionJournal`, `ExitReasons`, `NativeTombstone`, `CrashDumpFile`, `StartupWatchdog`, `NetworkReport`, `NetworkWatch`, `go_crash.log`, `cache_file` na dysku.
+- **Niepotrzebne protokoły i reguły RU:** `RussiaDirect*`, `RuleSetFiles`, `assets/rule-set/*.srs`, `trusttunnel/*` + `trusttunnel-client.aar`, `olcrtc/*`, `outline/*` + `OutlineKeyCheck`, `xray/*` (VLESS+Reality i Hysteria2 działają natywnie w sing-box!), `SavedConfigUpgrade`, `ConfigUpgrade`, `CoreStorage`, `HTTPClient`, `DnsProber`, `sigsys_handler.c`/CMake (workaround Android < 12), AIDL (`IService*`), Room DB (`ProfileDatabase`, `KeyValueDatabase` → zastąpione przez `EncryptedSharedPreferences`).
+
+### Do ZACHOWANIA i ROZBUDOWY
+- **Silnik VPN:** `VpnService` + `PlatformInterfaceWrapper` + `DefaultNetworkMonitor` + `DefaultNetworkListener` + `LocalResolver` + `OutsideVpnGuard` + `BridgeAuth` + `BridgeDns` + `WgBridge` (`wireproxy-awg` w `libbox.aar`) + `CommandClient` + `ReloadGate`.
+- **Konfiguracja i maskowanie (Anti-DPI):**
+  - `Off` (czysty WireGuard — natywny outbound sing-box, MTU 1280) — MVP
+  - `AmneziaWG` (junk packets + `WgBridge`) — MVP
+  - `Hysteria2` (natywny sing-box QUIC/HTTP3 na własnym VPS) — Faza 2
+  - `VLESS + Reality` (natywny sing-box HTTPS/uTLS na własnym VPS) — Faza 2
+  - `Shadowsocks` (natywny sing-box) — Opcjonalne
+  - `Chaining` (własny VPS Reality/Hysteria2 → Proton WireGuard przez `detour`) — Faza 3
+- **Import profili:** Parser `.conf` WireGuard (Proton / AmneziaWG) + lokalny serwer HTTP z kodem QR (60 s auto-stop, z uploadem pliku i wklejeniem `.conf`) + import z pliku/USB (SAF + `ACTION_VIEW`).
+- **UI Compose for TV:** 4 ekrany zgodne z makietami (`Dashboard`, `Profile`, `Ustawienia`, `Logi` + pod-ekrany `Import QR` i `Split Tunneling`).
+
+## Status etapów
+
+- [x] **Etap 0:** Analiza konspektu, makiet i forka `vpn4tv-native`; utworzenie planu odchudzenia.
+- [x] **Etap 1:** Odchudzenie forka, konfiguracja Gradle (`com.paranoidtv.app`, `:libbox-stub` fallback, `security-crypto`, `allowBackup="false"`, nowe zasoby Android TV).
+- [x] **Etap 2:** Parser `.conf` WireGuard, parser URI VPS, szyfrowany magazyn profili/ustawień (`EncryptedSharedPreferences` + Keystore), generator JSON sing-box z trybami Anti-DPI (Off / AmneziaWG / Hysteria2 / VLESS+Reality / Shadowsocks / Chaining), DoH z bootstrapem po IP, blokada IPv6 oraz bufor logów wyłącznie w RAM.
+- [x] **Etap 3:** `ParanoidVpnService` (twardy Kill Switch z blokującym TUN, Split Tunneling, `BridgeAuth`, `WgBridge`, `DefaultNetworkMonitor`, `LocalResolver`, `LibboxCommandClient`, `BootReceiver`) oraz lokalny serwer importu QR LAN (60 s).
+- [x] **Etap 4:** Nowy UI Jetpack Compose for TV zgodny z makietami (Dashboard z przyciskiem POŁĄCZ/ROZŁĄCZ i 4 kafelkami metryk, Profile z listą i importem QR/plik, Ustawienia z lewym sidebar i wyborem trybu maskowania Anti-DPI, Split Tunneling, Import QR 60 s, Logi RAM).
+- [x] **Etap 5:** Testy jednostkowe (14/14 zaliczonych: `WireGuardParserTest`, `VpsUriParserTest`, `ParanoidConfigBuilderTest`, `MemoryLogStoreAndPrivacyTest`) + weryfikacja kompilacji `./gradlew testDebugUnitTest assembleDebug` (`ParanoidTV-0.1.0-debug.apk` — 18,09 MB).
+
+## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
+
+1. Zbudowanie / umieszczenie natywnego `libbox.aar` (z forka `VPN4TV/sing-box-xhttp`, gałąź `bridge-udp`, skrypt `scripts/build_libbox.sh`) w `app/libs/libbox.aar` — Gradle automatycznie przełączy `BuildConfig.HAS_LIBBOX_NATIVE = true` i zastąpi `:libbox-stub`.
+2. Test na fizycznym **Leelbox L1** (Android TV 12):
+   - Nawigacja 100% pilotem D-Pad (Dashboard, Profile, Ustawienia, Split Tunneling, Import QR 60 s, Logi RAM)
+   - Test połączenia WireGuard (Proton `.conf`) w trybie `Off` oraz `AmneziaWG`
+   - Test Kill Switch (przerwanie sieci / błąd tunelu → blokujący TUN bez wycieku IP/DNS)
+   - Test DNS Leak (Quad9 / Mullvad DoH) i blokady IPv6
+   - Pomiar zużycia RAM i płynności przy streamingu
+3. Podpisanie release APK (`local.properties` z `KEYSTORE_FILE`, `KEYSTORE_PASS`, `ALIAS_NAME`, `ALIAS_PASS` → `./gradlew assembleRelease`).
+
+## Pamięć projektu
+
+1. `CLAUDE.md` (ten plik)
+2. `konspekt-paranoidtv.md`
+3. `AGENTS.md`
+
+---
+*Ostatnia aktualizacja: 1 grudnia 2026 (Etapy 0–5 ukończone, 14/14 testów zaliczonych, APK debug zbudowane)*

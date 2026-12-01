@@ -12,7 +12,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "vpn4tv"
+rootProject.name = "ParanoidTV"
 include(":app")
-// Generates the app's Baseline Profile (./gradlew :app:generateBaselineProfile, see baselineprofile/).
-include(":baselineprofile")
+include(":libbox-stub")

@@ -1,0 +1,414 @@
+package com.paranoidtv.app.config
+
+import com.paranoidtv.app.model.AmneziaParams
+import com.paranoidtv.app.model.DohProvider
+import com.paranoidtv.app.model.MaskingMode
+import com.paranoidtv.app.model.VpsConfig
+import com.paranoidtv.app.model.VpsProtocol
+import com.paranoidtv.app.model.WireGuardProfile
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Generator konfiguracji sing-box JSON (oraz opcjonalnego sidecara `wireproxy-awg`
+ * dla trybu AmneziaWG) dla aplikacji ParanoidTV.
+ *
+ * Gwarancje prywatności:
+ * - Zero zapisu cache DNS / fakeip na dysk (brak `experimental.cache_file`)
+ * - DNS Leak Protection: wszystkie zapytania DNS (port 53) przejmowane przez `hijack-dns` → DoH w tunelu
+ * - Bootstrap DNS po surowym IP (IP-SAN DoH) — brak pętli DNS i brak otwartego UDP 53
+ * - Opcjonalna blokada IPv6 (`ip_version: 6 → reject`) dla profili IPv4
+ */
+object ParanoidConfigBuilder {
+
+    const val BRIDGE_HOST = "127.0.0.127"
+    const val TUN_IPV4 = "172.19.0.1/30"
+    const val TUN_IPV6 = "fdfe:dcba:9876::1/126"
+
+    data class Options(
+        val maskingMode: MaskingMode = MaskingMode.OFF,
+        val dohProvider: DohProvider = DohProvider.QUAD9,
+        val mtu: Int = 1280,
+        val blockIpv6: Boolean = true,
+        val bypassLan: Boolean = true,
+        val vpsConfig: VpsConfig? = null,
+        val wgBridgePort: Int = 32000,
+        val debugLogging: Boolean = false,
+    )
+
+    data class GeneratedConfig(
+        val singboxJson: String,
+        val wgBridgeJson: String?,
+        val activeMode: MaskingMode,
+        val activeOutboundTag: String,
+    )
+
+    fun build(profile: WireGuardProfile?, options: Options): Result<GeneratedConfig> {
+        val mode = options.maskingMode
+        val effectiveMtu = options.mtu.coerceIn(1200, 1500)
+
+        // Validate inputs required by the chosen masking mode
+        if (mode in setOf(MaskingMode.OFF, MaskingMode.AMNEZIA_WG, MaskingMode.CHAINING) && profile == null) {
+            return Result.failure(IllegalArgumentException("Zaimportuj profil WireGuard (.conf), aby użyć trybu ${mode.shortLabel}."))
+        }
+        if (mode.requiresVps && options.vpsConfig == null) {
+            return Result.failure(IllegalArgumentException("Tryb ${mode.title} wymaga konfiguracji własnego VPS w Ustawieniach."))
+        }
+        if (mode == MaskingMode.HYSTERIA2 && options.vpsConfig?.protocol != VpsProtocol.HYSTERIA2) {
+            return Result.failure(IllegalArgumentException("Tryb Hysteria2 wymaga adresu hy2:// lub hysteria2:// w sekcji Własny VPS."))
+        }
+        if (mode == MaskingMode.VLESS_REALITY && options.vpsConfig?.protocol != VpsProtocol.VLESS_REALITY) {
+            return Result.failure(IllegalArgumentException("Tryb VLESS + Reality wymaga adresu vless:// w sekcji Własny VPS."))
+        }
+        if (mode == MaskingMode.SHADOWSOCKS && options.vpsConfig?.protocol != VpsProtocol.SHADOWSOCKS) {
+            return Result.failure(IllegalArgumentException("Tryb Shadowsocks wymaga adresu ss:// w sekcji Własny VPS."))
+        }
+
+        val proxyOutbounds = mutableListOf<JSONObject>()
+        var wgBridgeJson: String? = null
+        val activeTag: String
+
+        when (mode) {
+            MaskingMode.OFF -> {
+                val p = profile!!
+                activeTag = "wg-direct"
+                proxyOutbounds.add(buildNativeWireGuardOutbound(p, activeTag, effectiveMtu, detour = null, blockIpv6 = options.blockIpv6))
+            }
+
+            MaskingMode.AMNEZIA_WG -> {
+                val p = profile!!
+                activeTag = "awg-bridge"
+                val ini = buildAmneziaIni(p, effectiveMtu, options.dohProvider)
+                wgBridgeJson = JSONObject().put(
+                    "endpoints",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("ini", ini)
+                            .put("port", options.wgBridgePort),
+                    ),
+                ).toString()
+                proxyOutbounds.add(
+                    JSONObject().apply {
+                        put("type", "socks")
+                        put("tag", activeTag)
+                        put("server", BRIDGE_HOST)
+                        put("server_port", options.wgBridgePort)
+                        put("version", "5")
+                        put("udp_over_tcp", JSONObject().put("enabled", true).put("version", 2))
+                        put("bind_interface", "lo")
+                    },
+                )
+            }
+
+            MaskingMode.HYSTERIA2 -> {
+                activeTag = "vps-hy2"
+                proxyOutbounds.add(buildVpsOutbound(options.vpsConfig!!, activeTag))
+            }
+
+            MaskingMode.VLESS_REALITY -> {
+                activeTag = "vps-reality"
+                proxyOutbounds.add(buildVpsOutbound(options.vpsConfig!!, activeTag))
+            }
+
+            MaskingMode.SHADOWSOCKS -> {
+                activeTag = "vps-ss"
+                proxyOutbounds.add(buildVpsOutbound(options.vpsConfig!!, activeTag))
+            }
+
+            MaskingMode.CHAINING -> {
+                val vps = options.vpsConfig!!
+                val p = profile!!
+                val vpsTag = "vps-hop"
+                activeTag = "proton-exit"
+                proxyOutbounds.add(buildVpsOutbound(vps, vpsTag))
+                proxyOutbounds.add(buildNativeWireGuardOutbound(p, activeTag, effectiveMtu, detour = vpsTag, blockIpv6 = options.blockIpv6))
+            }
+        }
+
+        val dropIpv6 = options.blockIpv6 && (profile == null || !profile.supportsIpv6())
+        val config = JSONObject().apply {
+            // RAM-only logging: never writes log files to disk.
+            put(
+                "log",
+                JSONObject().apply {
+                    put("level", if (options.debugLogging) "info" else "warn")
+                    put("timestamp", false)
+                },
+            )
+            put("dns", buildDns(options.dohProvider, dropIpv6))
+            put("inbounds", buildInbounds(effectiveMtu))
+            put("outbounds", buildOutbounds(proxyOutbounds, activeTag))
+            put("route", buildRoute(options.bypassLan, dropIpv6))
+        }
+
+        return Result.success(
+            GeneratedConfig(
+                singboxJson = config.toString(2),
+                wgBridgeJson = wgBridgeJson,
+                activeMode = mode,
+                activeOutboundTag = activeTag,
+            ),
+        )
+    }
+
+    private fun buildNativeWireGuardOutbound(
+        profile: WireGuardProfile,
+        tag: String,
+        mtu: Int,
+        detour: String?,
+        blockIpv6: Boolean,
+    ): JSONObject = JSONObject().apply {
+        put("type", "wireguard")
+        put("tag", tag)
+        put("server", profile.endpointHost)
+        put("server_port", profile.endpointPort)
+        put("local_address", JSONArray().apply {
+            put(profile.ipv4Cidr())
+            if (!blockIpv6) {
+                profile.ipv6Cidr()?.let { put(it) }
+            }
+        })
+        put("private_key", profile.privateKey)
+        put("peer_public_key", profile.publicKey)
+        profile.presharedKey?.let { put("pre_shared_key", it) }
+        put("mtu", mtu)
+        if (detour != null) {
+            put("detour", detour)
+        }
+    }
+
+    private fun buildVpsOutbound(vps: VpsConfig, tag: String): JSONObject = when (vps.protocol) {
+        VpsProtocol.VLESS_REALITY -> JSONObject().apply {
+            put("type", "vless")
+            put("tag", tag)
+            put("server", vps.host)
+            put("server_port", vps.port)
+            put("uuid", vps.credential)
+            if (vps.flow.isNotBlank()) put("flow", vps.flow)
+            put("packet_encoding", "xudp")
+            put(
+                "tls",
+                JSONObject().apply {
+                    put("enabled", true)
+                    put("server_name", vps.sni.ifBlank { "www.microsoft.com" })
+                    put(
+                        "utls",
+                        JSONObject().apply {
+                            put("enabled", true)
+                            put("fingerprint", vps.fingerprint.ifBlank { "chrome" })
+                        },
+                    )
+                    if (vps.publicKey.isNotBlank()) {
+                        put(
+                            "reality",
+                            JSONObject().apply {
+                                put("enabled", true)
+                                put("public_key", vps.publicKey)
+                                put("short_id", vps.shortId)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+
+        VpsProtocol.HYSTERIA2 -> JSONObject().apply {
+            put("type", "hysteria2")
+            put("tag", tag)
+            put("server", vps.host)
+            put("server_port", vps.port)
+            put("password", vps.credential)
+            if (vps.obfsType.isNotBlank() && vps.obfsPassword.isNotBlank()) {
+                put(
+                    "obfs",
+                    JSONObject().apply {
+                        put("type", vps.obfsType)
+                        put("password", vps.obfsPassword)
+                    },
+                )
+            }
+            put(
+                "tls",
+                JSONObject().apply {
+                    put("enabled", true)
+                    put("server_name", vps.sni.ifBlank { vps.host })
+                    if (vps.insecure) put("insecure", true)
+                },
+            )
+        }
+
+        VpsProtocol.SHADOWSOCKS -> JSONObject().apply {
+            put("type", "shadowsocks")
+            put("tag", tag)
+            put("server", vps.host)
+            put("server_port", vps.port)
+            put("method", vps.ssMethod.ifBlank { "2022-blake3-aes-128-gcm" })
+            put("password", vps.credential)
+        }
+    }
+
+    /**
+     * Buduje konfigurację wg-quick INI z parametrami maskowania AmneziaWG (Jc/Jmin/Jmax
+     * oraz opcjonalnymi S1..S4, H1..H4 z profilu) dla wbudowanego mostu `wireproxy-awg`.
+     */
+    internal fun buildAmneziaIni(
+        profile: WireGuardProfile,
+        mtu: Int,
+        dohProvider: DohProvider,
+    ): String {
+        val awg = profile.amneziaParams ?: AmneziaParams.DEFAULT
+        return buildString {
+            appendLine("# ${profile.name}")
+            appendLine("[Interface]")
+            appendLine("PrivateKey = ${profile.privateKey}")
+            appendLine("Address = ${profile.ipv4Cidr()}")
+            appendLine("DNS = ${dohProvider.bootstrapIp}")
+            appendLine("MTU = $mtu")
+            appendLine("Jc = ${awg.jc}")
+            appendLine("Jmin = ${awg.jmin}")
+            appendLine("Jmax = ${awg.jmax}")
+            awg.s1?.let { appendLine("S1 = $it") }
+            awg.s2?.let { appendLine("S2 = $it") }
+            awg.s3?.let { appendLine("S3 = $it") }
+            awg.s4?.let { appendLine("S4 = $it") }
+            awg.h1?.let { appendLine("H1 = $it") }
+            awg.h2?.let { appendLine("H2 = $it") }
+            awg.h3?.let { appendLine("H3 = $it") }
+            awg.h4?.let { appendLine("H4 = $it") }
+            appendLine()
+            appendLine("[Peer]")
+            appendLine("PublicKey = ${profile.publicKey}")
+            profile.presharedKey?.let { appendLine("PresharedKey = $it") }
+            appendLine("AllowedIPs = 0.0.0.0/0")
+            appendLine("Endpoint = ${profile.endpointHost}:${profile.endpointPort}")
+            appendLine("PersistentKeepalive = ${profile.persistentKeepalive ?: 25}")
+        }
+    }
+
+    private fun buildDns(dohProvider: DohProvider, dropIpv6: Boolean): JSONObject = JSONObject().apply {
+        put(
+            "servers",
+            JSONArray().apply {
+                // Wszystkie zapytania DNS aplikacji idą szyfrowanym DoH przez tunel VPN
+                put(
+                    JSONObject().apply {
+                        put("type", "https")
+                        put("tag", "dns-remote")
+                        put("server", dohProvider.host)
+                        put("path", dohProvider.path)
+                        put("detour", "select")
+                    },
+                )
+                // Bootstrap DNS po bezpośrednim IP (IP-SAN DoH) poza tunelem — brak pętli DNS
+                put(
+                    JSONObject().apply {
+                        put("type", "https")
+                        put("tag", "dns-direct")
+                        put("server", dohProvider.bootstrapIp)
+                        put("path", "/dns-query")
+                    },
+                )
+            },
+        )
+        put(
+            "rules",
+            JSONArray().apply {
+                // Nazwy domenowe samego serwera VPN/VPS rozwiązuj przez bootstrap po IP
+                put(
+                    JSONObject().apply {
+                        put("outbound", "any")
+                        put("server", "dns-direct")
+                    },
+                )
+            },
+        )
+        put("final", "dns-remote")
+        if (dropIpv6) {
+            put("strategy", "ipv4_only")
+        }
+    }
+
+    private fun buildInbounds(mtu: Int): JSONArray = JSONArray().put(
+        JSONObject().apply {
+            put("type", "tun")
+            put("tag", "tun-in")
+            put(
+                "address",
+                JSONArray().apply {
+                    put(TUN_IPV4)
+                    put(TUN_IPV6)
+                },
+            )
+            put("mtu", mtu)
+            put("auto_route", true)
+            put("strict_route", true)
+            put("stack", "mixed")
+        },
+    )
+
+    private fun buildOutbounds(proxyOutbounds: List<JSONObject>, activeTag: String): JSONArray = JSONArray().apply {
+        // Group "auto" + "select" exposes live ping (urlTestDelay) via libbox CommandClient
+        put(
+            JSONObject().apply {
+                put("type", "urltest")
+                put("tag", "auto")
+                put("outbounds", JSONArray().put(activeTag))
+                put("url", "https://cp.cloudflare.com/generate_204")
+                put("interval", "3m")
+                put("tolerance", 50)
+            },
+        )
+        put(
+            JSONObject().apply {
+                put("type", "selector")
+                put("tag", "select")
+                put("outbounds", JSONArray().put("auto").put(activeTag))
+                put("default", "auto")
+            },
+        )
+        proxyOutbounds.forEach { put(it) }
+        put(
+            JSONObject().apply {
+                put("type", "direct")
+                put("tag", "direct")
+            },
+        )
+    }
+
+    private fun buildRoute(bypassLan: Boolean, dropIpv6: Boolean): JSONObject = JSONObject().apply {
+        put(
+            "rules",
+            JSONArray().apply {
+                put(JSONObject().put("action", "sniff"))
+                // DNS Leak Protection: przechwyć wszystkie zapytania na porcie 53 do wewnętrznego DoH
+                put(
+                    JSONObject().apply {
+                        put("protocol", "dns")
+                        put("action", "hijack-dns")
+                    },
+                )
+                if (dropIpv6) {
+                    // Blokuj ruch IPv6 wewnątrz TUN, gdy profil nie obsługuje IPv6
+                    put(
+                        JSONObject().apply {
+                            put("ip_version", 6)
+                            put("action", "reject")
+                        },
+                    )
+                }
+                if (bypassLan) {
+                    put(
+                        JSONObject().apply {
+                            put("ip_is_private", true)
+                            put("action", "route")
+                            put("outbound", "direct")
+                        },
+                    )
+                }
+            },
+        )
+        put("auto_detect_interface", true)
+        put("final", "select")
+        put("default_domain_resolver", JSONObject().put("server", "dns-direct"))
+    }
+}

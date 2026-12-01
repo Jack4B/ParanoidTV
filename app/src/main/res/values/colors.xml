@@ -1,30 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="seed">#d81b60</color>
-    <!-- The purple of the app icon's background (mipmap ic_launcher_background, the TV banner). -->
-    <color name="brand">#6A3DE8</color>
-    <!-- The TV's window before the first frame (values-television): TvTheme's background. -->
-    <color name="tv_window_background">#0E0E0E</color>
-    <color name="surface_80">#CC1C1B1F</color>
-
-    <!-- Launcher shortcut icons: Google's light circle behind a glyph in the brand purple. -->
-    <color name="shortcut_icon_background">#FFF5F5F5</color>
-
-    <!-- The widget's preview in the widget picker (Android 12+ only, see values-v31):
-         the colours Glance's default theme gives the widget itself. -->
-    <color name="widget_preview_background">#FFE0F3FF</color>
-    <color name="widget_preview_on_surface">#FF1C1B1F</color>
-    <color name="widget_preview_on_surface_variant">#FF49454F</color>
-    <color name="widget_preview_button">#FFE8DEF8</color>
-    <color name="widget_preview_on_button">#FF1D192B</color>
-
-    <color name="blue_grey_600">#546e7a</color>
-
-    <color name="log_red">#ff2158</color>
-    <color name="log_green">#2ecc71</color>
-    <color name="log_yellow">#e5e500</color>
-    <color name="log_blue">#3498db</color>
-    <color name="log_purple">#e500e5</color>
-    <color name="log_red_light">#e91e63</color>
-    <color name="log_blue_light">#00a6b2</color>
-    <color name="log_white">#ececec</color>
+    <color name="brand">#4CC6D8</color>
+    <color name="brand_dark">#0B1015</color>
+    <color name="tv_window_background">#0B0F14</color>
 </resources>

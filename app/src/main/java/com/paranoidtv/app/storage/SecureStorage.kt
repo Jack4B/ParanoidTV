@@ -1,0 +1,223 @@
+package com.paranoidtv.app.storage
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.paranoidtv.app.model.DohProvider
+import com.paranoidtv.app.model.MaskingMode
+import com.paranoidtv.app.model.VpsConfig
+import com.paranoidtv.app.model.WireGuardProfile
+import com.paranoidtv.app.privacy.MemoryLogStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlin.random.Random
+
+data class ParanoidSettingsState(
+    val profiles: List<WireGuardProfile> = emptyList(),
+    val selectedProfileId: String? = null,
+    val maskingMode: MaskingMode = MaskingMode.OFF,
+    val dohProvider: DohProvider = DohProvider.QUAD9,
+    val killSwitchEnabled: Boolean = true,
+    val blockIpv6: Boolean = true,
+    val mtu: Int = 1280,
+    val bypassLan: Boolean = true,
+    val autoConnectOnBoot: Boolean = false,
+    val splitTunnelingEnabled: Boolean = false,
+    val excludedPackages: Set<String> = emptySet(),
+    val vpsConfig: VpsConfig? = null,
+    val wgBridgePort: Int = 32000,
+) {
+    val activeProfile: WireGuardProfile?
+        get() = profiles.firstOrNull { it.id == selectedProfileId } ?: profiles.firstOrNull()
+}
+
+/**
+ * Zaszyfrowany magazyn profili WireGuard, konfiguracji VPS i ustawień ParanoidTV
+ * oparty o `EncryptedSharedPreferences` + Android Keystore (AES-256-GCM / AES-256-SIV).
+ * Zero kluczy zapisanych otwartym tekstem na dysku.
+ */
+object SecureStorage {
+
+    private const val PREFS_NAME = "paranoidtv_secure_vault"
+
+    private const val KEY_PROFILES = "profiles_json"
+    private const val KEY_SELECTED_PROFILE = "selected_profile_id"
+    private const val KEY_MASKING_MODE = "masking_mode"
+    private const val KEY_DOH_PROVIDER = "doh_provider"
+    private const val KEY_KILL_SWITCH = "kill_switch_enabled"
+    private const val KEY_BLOCK_IPV6 = "block_ipv6"
+    private const val KEY_MTU = "mtu"
+    private const val KEY_BYPASS_LAN = "bypass_lan"
+    private const val KEY_AUTO_CONNECT = "auto_connect_on_boot"
+    private const val KEY_STARTED_BY_USER = "started_by_user"
+    private const val KEY_SPLIT_TUNNEL_ENABLED = "split_tunnel_enabled"
+    private const val KEY_EXCLUDED_PACKAGES = "excluded_packages"
+    private const val KEY_VPS_CONFIG = "vps_config_json"
+    private const val KEY_WG_BRIDGE_PORT = "wg_bridge_port"
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    @Volatile
+    private var prefs: SharedPreferences? = null
+
+    private val _state = MutableStateFlow(ParanoidSettingsState())
+    val state: StateFlow<ParanoidSettingsState> = _state.asStateFlow()
+
+    val current: ParanoidSettingsState get() = _state.value
+
+    fun init(context: Context) {
+        if (prefs != null) return
+        synchronized(this) {
+            if (prefs != null) return
+            val appCtx = context.applicationContext
+            prefs = createEncryptedPrefs(appCtx)
+            // Ensure a stable randomized high loopback port for AmneziaWG bridge
+            val p = prefs!!
+            if (!p.contains(KEY_WG_BRIDGE_PORT)) {
+                p.edit().putInt(KEY_WG_BRIDGE_PORT, Random.nextInt(24000, 56000)).apply()
+            }
+            _state.value = readState(p)
+        }
+    }
+
+    private fun createEncryptedPrefs(context: Context): SharedPreferences {
+        return try {
+            val masterKey = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                context,
+                PREFS_NAME,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        } catch (e: Exception) {
+            MemoryLogStore.warn("Keystore niedostępny, odtwarzam zaszyfrowany magazyn: ${e.javaClass.simpleName}")
+            context.deleteSharedPreferences(PREFS_NAME)
+            val masterKey = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                context,
+                PREFS_NAME,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        }
+    }
+
+    private fun requirePrefs(): SharedPreferences =
+        prefs ?: error("SecureStorage.init(context) must be called in Application.onCreate()")
+
+    private fun readState(p: SharedPreferences): ParanoidSettingsState {
+        val profiles = p.getString(KEY_PROFILES, null)?.let { raw ->
+            runCatching { json.decodeFromString<List<WireGuardProfile>>(raw) }.getOrDefault(emptyList())
+        } ?: emptyList()
+
+        val vpsConfig = p.getString(KEY_VPS_CONFIG, null)?.let { raw ->
+            runCatching { json.decodeFromString<VpsConfig>(raw) }.getOrNull()
+        }
+
+        val selectedId = p.getString(KEY_SELECTED_PROFILE, null)
+            ?.takeIf { id -> profiles.any { it.id == id } }
+            ?: profiles.firstOrNull()?.id
+
+        return ParanoidSettingsState(
+            profiles = profiles,
+            selectedProfileId = selectedId,
+            maskingMode = MaskingMode.fromId(p.getString(KEY_MASKING_MODE, MaskingMode.OFF.id)),
+            dohProvider = DohProvider.fromId(p.getString(KEY_DOH_PROVIDER, DohProvider.QUAD9.id)),
+            killSwitchEnabled = p.getBoolean(KEY_KILL_SWITCH, true),
+            blockIpv6 = p.getBoolean(KEY_BLOCK_IPV6, true),
+            mtu = p.getInt(KEY_MTU, 1280).coerceIn(1200, 1500),
+            bypassLan = p.getBoolean(KEY_BYPASS_LAN, true),
+            autoConnectOnBoot = p.getBoolean(KEY_AUTO_CONNECT, false),
+            splitTunnelingEnabled = p.getBoolean(KEY_SPLIT_TUNNEL_ENABLED, false),
+            excludedPackages = p.getStringSet(KEY_EXCLUDED_PACKAGES, emptySet())?.toSet() ?: emptySet(),
+            vpsConfig = vpsConfig,
+            wgBridgePort = p.getInt(KEY_WG_BRIDGE_PORT, 32000),
+        )
+    }
+
+    private fun commit(edit: SharedPreferences.Editor.() -> Unit) {
+        val p = requirePrefs()
+        p.edit().apply(edit).apply()
+        _state.value = readState(p)
+    }
+
+    fun addProfile(profile: WireGuardProfile, select: Boolean = true): WireGuardProfile {
+        val existingNames = current.profiles.map { it.name }.toSet()
+        val uniqueName = if (profile.name !in existingNames) {
+            profile.name
+        } else {
+            var idx = 2
+            while ("${profile.name} #$idx" in existingNames) idx++
+            "${profile.name} #$idx"
+        }
+        val stored = profile.copy(name = uniqueName)
+        val updated = current.profiles + stored
+        commit {
+            putString(KEY_PROFILES, json.encodeToString(updated))
+            if (select || current.selectedProfileId == null) {
+                putString(KEY_SELECTED_PROFILE, stored.id)
+            }
+            // If imported .conf has native AmneziaWG params, auto-switch masking to AmneziaWG
+            if (stored.hasNativeAmneziaParams && current.maskingMode == MaskingMode.OFF) {
+                putString(KEY_MASKING_MODE, MaskingMode.AMNEZIA_WG.id)
+            }
+        }
+        return stored
+    }
+
+    fun selectProfile(profileId: String) {
+        if (current.profiles.none { it.id == profileId }) return
+        commit { putString(KEY_SELECTED_PROFILE, profileId) }
+    }
+
+    fun deleteProfile(profileId: String) {
+        val remaining = current.profiles.filterNot { it.id == profileId }
+        val nextSelected = if (current.selectedProfileId == profileId) {
+            remaining.firstOrNull()?.id
+        } else {
+            current.selectedProfileId
+        }
+        commit {
+            putString(KEY_PROFILES, json.encodeToString(remaining))
+            if (nextSelected != null) putString(KEY_SELECTED_PROFILE, nextSelected)
+            else remove(KEY_SELECTED_PROFILE)
+        }
+    }
+
+    fun setMaskingMode(mode: MaskingMode) = commit { putString(KEY_MASKING_MODE, mode.id) }
+    fun setDohProvider(provider: DohProvider) = commit { putString(KEY_DOH_PROVIDER, provider.id) }
+    fun setKillSwitch(enabled: Boolean) = commit { putBoolean(KEY_KILL_SWITCH, enabled) }
+    fun setBlockIpv6(enabled: Boolean) = commit { putBoolean(KEY_BLOCK_IPV6, enabled) }
+    fun setMtu(mtu: Int) = commit { putInt(KEY_MTU, mtu.coerceIn(1200, 1500)) }
+    fun setBypassLan(enabled: Boolean) = commit { putBoolean(KEY_BYPASS_LAN, enabled) }
+    fun setAutoConnectOnBoot(enabled: Boolean) = commit { putBoolean(KEY_AUTO_CONNECT, enabled) }
+
+    fun setSplitTunneling(enabled: Boolean, excludedPackages: Set<String>) = commit {
+        putBoolean(KEY_SPLIT_TUNNEL_ENABLED, enabled)
+        putStringSet(KEY_EXCLUDED_PACKAGES, excludedPackages)
+    }
+
+    fun setVpsConfig(config: VpsConfig?) = commit {
+        if (config == null) remove(KEY_VPS_CONFIG)
+        else putString(KEY_VPS_CONFIG, json.encodeToString(config))
+    }
+
+    var startedByUser: Boolean
+        get() = requirePrefs().getBoolean(KEY_STARTED_BY_USER, false)
+        set(value) {
+            requirePrefs().edit().putBoolean(KEY_STARTED_BY_USER, value).apply()
+        }
+}

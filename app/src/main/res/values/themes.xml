@@ -1,32 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/tv_window_background</item>
+        <item name="android:colorPrimary">@color/brand</item>
+        <item name="android:statusBarColor">@color/tv_window_background</item>
+        <item name="android:navigationBarColor">@color/tv_window_background</item>
+    </style>
 
-    <style name="AppTheme" parent="AppTheme.Base" />
-
-    <!-- MainActivity's launch screen (core-splashscreen): Android 12's splash
-         screen on every version from 6, the icon's purple with its mark, until
-         the keys are loaded (MainActivity.onCreate), then AppTheme. TV:
-         values-television. -->
-    <style name="Theme.VPN4TV.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/brand</item>
+    <style name="Theme.ParanoidTV.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/tv_window_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
         <item name="postSplashScreenTheme">@style/AppTheme</item>
-    </style>
-
-    <style name="AppTheme.Base" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="bottomSheetDialogTheme">@style/BottomSheetDialogTheme</item>
-    </style>
-
-    <style name="AppTheme.Translucent" parent="Theme.Material3.DayNight.Dialog.Alert">
-        <item name="android:background">@android:color/transparent</item>
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:colorBackgroundCacheHint">@null</item>
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowAnimationStyle">@android:style/Animation</item>
-    </style>
-
-    <style name="BottomSheetDialogTheme" parent="Theme.Material3.DayNight.BottomSheetDialog">
-        <item name="android:navigationBarColor">?attr/colorSurfaceContainerLow</item>
     </style>
 </resources>

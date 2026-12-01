@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="#0B1015"
+        android:pathData="M0,0h320v180h-320z" />
+    <path
+        android:fillColor="#121B23"
+        android:pathData="M16,16h288v148h-288z" />
+    <!-- ParanoidTV cyan shield -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#4CC6D8"
+        android:strokeWidth="4.5"
+        android:strokeLineJoin="round"
+        android:pathData="M160,34 L196,49 L196,82 C196,106 180,126 160,134 C140,126 124,106 124,82 L124,49 Z" />
+    <path
+        android:fillColor="#4CC6D8"
+        android:pathData="M148,60 L163,60 C171,60 177,65.5 177,73 C177,80.5 171,86 163,86 L155.5,86 L155.5,103 L148,103 Z M155.5,67 L155.5,79 L162.5,79 C166.5,79 169.2,76.5 169.2,73 C169.2,69.5 166.5,67 162.5,67 Z" />
+</vector>

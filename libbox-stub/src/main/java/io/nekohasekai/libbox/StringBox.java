@@ -1,0 +1,11 @@
+package io.nekohasekai.libbox;
+
+public class StringBox {
+    private String value;
+
+    public StringBox() { this(""); }
+    public StringBox(String value) { this.value = value; }
+
+    public String getValue() { return value; }
+    public void setValue(String value) { this.value = value; }
+}
