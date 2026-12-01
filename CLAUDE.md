@@ -42,18 +42,19 @@
 - [x] **Etap 2:** Parser `.conf` WireGuard, parser URI VPS, szyfrowany magazyn profili/ustawień (`EncryptedSharedPreferences` + Keystore), generator JSON sing-box z trybami Anti-DPI (Off / AmneziaWG / Hysteria2 / VLESS+Reality / Shadowsocks / Chaining), DoH z bootstrapem po IP, blokada IPv6 oraz bufor logów wyłącznie w RAM.
 - [x] **Etap 3:** `ParanoidVpnService` (twardy Kill Switch z blokującym TUN, Split Tunneling, `BridgeAuth`, `WgBridge`, `DefaultNetworkMonitor`, `LocalResolver`, `LibboxCommandClient`, `BootReceiver`) oraz lokalny serwer importu QR LAN (60 s).
 - [x] **Etap 4:** Nowy UI Jetpack Compose for TV zgodny z makietami (Dashboard z przyciskiem POŁĄCZ/ROZŁĄCZ i 4 kafelkami metryk, Profile z listą i importem QR/plik, Ustawienia z lewym sidebar i wyborem trybu maskowania Anti-DPI, Split Tunneling, Import QR 60 s, Logi RAM).
-- [x] **Etap 5:** Testy jednostkowe (14/14 zaliczonych: `WireGuardParserTest`, `VpsUriParserTest`, `ParanoidConfigBuilderTest`, `MemoryLogStoreAndPrivacyTest`) + weryfikacja kompilacji `./gradlew testDebugUnitTest assembleDebug` (`ParanoidTV-0.1.0-debug.apk` — 18,09 MB).
+- [x] **Etap 5:** Testy jednostkowe (14/14 zaliczonych: `WireGuardParserTest`, `VpsUriParserTest`, `ParanoidConfigBuilderTest`, `MemoryLogStoreAndPrivacyTest`) + weryfikacja kompilacji lokalnej (`assembleDebug`) oraz pełnego CI na GitHub Actions (`Jack4B/ParanoidTV`, run `#46707899353` — 100% zielony!).
+- [x] **Etap 6:** Repozytorium GitHub `https://github.com/Jack4B/ParanoidTV` + automatyczny pipeline `.github/workflows/ci.yml` budujący natywny `libbox.aar` (`arm64-v8a` + `armeabi-v7a`, z `with_wireguard` i `wireproxy-awg`), pełny natywny `debug` APK (67,93 MB) i `release` APK (46,39 MB) oraz cache'ujący `libbox.aar`.
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
-1. Zbudowanie / umieszczenie natywnego `libbox.aar` (z forka `VPN4TV/sing-box-xhttp`, gałąź `bridge-udp`, skrypt `scripts/build_libbox.sh`) w `app/libs/libbox.aar` — Gradle automatycznie przełączy `BuildConfig.HAS_LIBBOX_NATIVE = true` i zastąpi `:libbox-stub`.
+1. Pobierz gotowy artefakt `paranoidtv-native-debug-apk` z GitHub Actions (`gh run download 46707899353 -R Jack4B/ParanoidTV -n paranoidtv-native-debug-apk`) lub `libbox-aar` do lokalnego `app/libs/libbox.aar`.
 2. Test na fizycznym **Leelbox L1** (Android TV 12):
    - Nawigacja 100% pilotem D-Pad (Dashboard, Profile, Ustawienia, Split Tunneling, Import QR 60 s, Logi RAM)
    - Test połączenia WireGuard (Proton `.conf`) w trybie `Off` oraz `AmneziaWG`
    - Test Kill Switch (przerwanie sieci / błąd tunelu → blokujący TUN bez wycieku IP/DNS)
    - Test DNS Leak (Quad9 / Mullvad DoH) i blokady IPv6
    - Pomiar zużycia RAM i płynności przy streamingu
-3. Podpisanie release APK (`local.properties` z `KEYSTORE_FILE`, `KEYSTORE_PASS`, `ALIAS_NAME`, `ALIAS_PASS` → `./gradlew assembleRelease`).
+3. Podpisanie release APK (dodanie sekretów keystore w GitHub Actions lub lokalny `local.properties` → `./gradlew assembleRelease`).
 
 ## Pamięć projektu
 
@@ -62,4 +63,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 1 grudnia 2026 (Etapy 0–5 ukończone, 14/14 testów zaliczonych, APK debug zbudowane)*
+*Ostatnia aktualizacja: 1 grudnia 2026 (Etapy 0–6 ukończone, repo Jack4B/ParanoidTV i GitHub Actions CI zielone — natywne APK gotowe)*
