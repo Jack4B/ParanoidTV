@@ -46,6 +46,7 @@
 - [x] **Etap 6:** Repozytorium GitHub `https://github.com/Jack4B/ParanoidTV` + automatyczny pipeline `.github/workflows/ci.yml` budujący natywny `libbox.aar` (`arm64-v8a` + `armeabi-v7a`, z `with_wireguard` i `wireproxy-awg`), pełny natywny `debug` APK (67,93 MB) i `release` APK (46,39 MB) oraz cache'ujący `libbox.aar`.
 - [x] **Etap 7:** Wektorowe makiety UI `1280×720` (`docs/mockups/{dashboard,profiles,settings,qr-import}.svg`) osadzone w rozbudowanym `README.md` (z odznakami CI, galerią 4 ekranów, tabelą trybów Anti-DPI, diagramem architektury Mermaid oraz instrukcją pobrania APK / instalacji na Leelbox L1).
 - [x] **Etap 8:** Audyt kodu przed testami na Android TV i wydanie **`v0.1.0`** na GitHub Releases — migracja natywnego WireGuard na schemat `endpoints[]` (`sing-box` 1.13/1.14), jawny TLS SNI dla DoH (Quad9/Mullvad/Cloudflare), kolejność startu `CommandServer` przed `WgBridge`, naprawa wyścigu w `DefaultNetworkMonitor`, przekierowanie logów `wireproxy-awg` do RAM (`MemoryLogStore`), odporne odtwarzanie `AndroidKeyStore`, jawne reguły R8 dla modeli oraz automatyczny release pipeline dla tagów `v*`.
+- [x] **Etap 9:** Drugi wariant aplikacji na telefon (**`mobile` / ParanoidVPN**, docelowo **Realme GT 7T** — Android 15 AMOLED) oparty o Product Flavors (`tv` + `mobile`) na wspólnym rdzeniu VPN: rozbudowane live statsy (`uplinkSpeedBps`, `downlinkSpeedBps`, wykres sparkline, stoper sesji, `measurePing`), nowoczesny techniczny UI AMOLED z Hero Connection Reactor, 2×2 Hero Stats, Quick Settings Tile (`ParanoidTileService`), 1-tap importem ze schowka i wyszukiwarką Split Tunneling, plus 4 wektorowe makiety mobilne (`docs/mockups/mobile-*.svg`) w `README.md` i wydanie **`v0.2.0`** (oba natywne APK: TV + Mobile).
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -65,4 +66,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 1 grudnia 2026 (Etapy 0–8 ukończone — audyt kodu zaliczony, wydanie `v0.1.0` opublikowane na GitHub Releases)*
+*Ostatnia aktualizacja: 1 grudnia 2026 (Etapy 0–9 ukończone — dwa warianty `tv` + `mobile` gotowe, makiety OLED w README, wydanie `v0.2.0`)*

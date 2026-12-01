@@ -45,11 +45,11 @@ android {
 
     defaultConfig {
         applicationId = "com.paranoidtv.app"
-        // Target device: Leelbox L1 (Android TV 12, API 31). API 26+ covers Android 8–16 cleanly.
+        // Target devices: Leelbox L1 (Android TV 12, API 31) & Realme GT 7T (Android 15, API 35).
         minSdk = 26
         targetSdk = 36
-        versionCode = 100
-        versionName = "0.1.0"
+        versionCode = 200
+        versionName = "0.2.0"
         base.archivesName.set("ParanoidTV-${versionName}")
 
         buildConfigField("boolean", "HAS_LIBBOX_NATIVE", hasLibboxAar.toString())
@@ -58,6 +58,22 @@ android {
             ndk {
                 abiFilters += listOf("armeabi-v7a", "arm64-v8a")
             }
+        }
+    }
+
+    flavorDimensions += "formFactor"
+    productFlavors {
+        create("tv") {
+            dimension = "formFactor"
+            applicationId = "com.paranoidtv.app"
+            buildConfigField("boolean", "IS_MOBILE_UI", "false")
+            resValue("string", "app_name", "ParanoidTV")
+        }
+        create("mobile") {
+            dimension = "formFactor"
+            applicationId = "com.paranoidtv.mobile"
+            buildConfigField("boolean", "IS_MOBILE_UI", "true")
+            resValue("string", "app_name", "ParanoidVPN")
         }
     }
 
@@ -106,6 +122,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     packaging {

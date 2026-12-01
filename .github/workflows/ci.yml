@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   unit-tests:
-    name: Unit Tests & UI Build (Stub Core)
+    name: Unit Tests & UI Build (TV + Mobile Stub Core)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,24 +28,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests and assemble debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+      - name: Run unit tests and assemble TV + Mobile debug APKs
+        run: ./gradlew testTvDebugUnitTest testMobileDebugUnitTest assembleTvDebug assembleMobileDebug --no-daemon
 
       - name: Upload JUnit test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: junit-test-results
-          path: app/build/reports/tests/testDebugUnitTest/
-
-      - name: Upload UI Preview APK (stub core)
-        uses: actions/upload-artifact@v4
-        with:
-          name: paranoidtv-debug-ui-preview-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/reports/tests/
 
   build-native-apk:
-    name: Build Native libbox.aar & Full Android TV APK
+    name: Build Native libbox.aar & Full TV + Mobile APKs
     runs-on: ubuntu-latest
     needs: unit-tests
     steps:
@@ -89,8 +83,6 @@ jobs:
             ANDROID_NDK_HOME=$(ls -d "${ANDROID_HOME}/ndk/"* | sort -V | tail -n 1)
             export ANDROID_NDK_HOME
           fi
-          echo "ANDROID_HOME=${ANDROID_HOME}"
-          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
           chmod +x scripts/build_libbox.sh
           bash scripts/build_libbox.sh
           ls -lh app/libs/libbox.aar
@@ -98,31 +90,42 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests & build native Debug + Release APKs
-        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --no-daemon
+      - name: Run unit tests & build native TV + Mobile Release & Debug APKs
+        run: ./gradlew testTvDebugUnitTest testMobileDebugUnitTest assembleTvRelease assembleMobileRelease assembleTvDebug assembleMobileDebug --no-daemon
 
       - name: Verify native libbox.so & APK signatures
         run: |
-          DEBUG_APK=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-          RELEASE_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          echo "Inspecting ${RELEASE_APK}"
-          unzip -l "${RELEASE_APK}" | grep -E "libbox\.so|libgojni\.so"
+          TV_REL=$(ls app/build/outputs/apk/tv/release/*.apk | head -n 1)
+          MOB_REL=$(ls app/build/outputs/apk/mobile/release/*.apk | head -n 1)
+          TV_DBG=$(ls app/build/outputs/apk/tv/debug/*.apk | head -n 1)
+          MOB_DBG=$(ls app/build/outputs/apk/mobile/debug/*.apk | head -n 1)
           APKSIGNER=$(ls -d "${ANDROID_HOME}/build-tools/"*/apksigner | sort -V | tail -n 1)
-          "${APKSIGNER}" verify --print-certs "${RELEASE_APK}"
-          "${APKSIGNER}" verify --print-certs "${DEBUG_APK}"
-          ls -lh "${RELEASE_APK}" "${DEBUG_APK}"
+          for apk in "${TV_REL}" "${MOB_REL}" "${TV_DBG}" "${MOB_DBG}"; do
+            echo "=== Verifying ${apk} ==="
+            unzip -l "${apk}" | grep -E "libbox\.so|libgojni\.so"
+            "${APKSIGNER}" verify --print-certs "${apk}"
+          done
+          ls -lh "${TV_REL}" "${MOB_REL}" "${TV_DBG}" "${MOB_DBG}"
 
-      - name: Upload Native Release APK (signed, ready for Leelbox L1)
+      - name: Upload Native Mobile Release APK (Realme GT 7T / Android 15)
         uses: actions/upload-artifact@v4
         with:
-          name: paranoidtv-native-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: paranoidvpn-native-mobile-release-apk
+          path: app/build/outputs/apk/mobile/release/*.apk
 
-      - name: Upload Native Debug APK (with verbose RAM logs)
+      - name: Upload Native TV Release APK (Leelbox L1 / Android TV)
         uses: actions/upload-artifact@v4
         with:
-          name: paranoidtv-native-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: paranoidtv-native-tv-release-apk
+          path: app/build/outputs/apk/tv/release/*.apk
+
+      - name: Upload Native Debug APKs (TV + Mobile)
+        uses: actions/upload-artifact@v4
+        with:
+          name: paranoid-native-debug-apks
+          path: |
+            app/build/outputs/apk/tv/debug/*.apk
+            app/build/outputs/apk/mobile/debug/*.apk
 
       - name: Upload built libbox.aar
         uses: actions/upload-artifact@v4
@@ -137,47 +140,56 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           mkdir -p release-assets
-          RELEASE_APK=$(ls app/build/outputs/apk/release/ParanoidTV-*.apk | head -n 1)
-          DEBUG_APK=$(ls app/build/outputs/apk/debug/ParanoidTV-*.apk | head -n 1)
-          cp "${RELEASE_APK}" "release-assets/ParanoidTV-${TAG}.apk"
-          cp "${DEBUG_APK}" "release-assets/ParanoidTV-${TAG}-debug.apk"
+          TV_REL=$(ls app/build/outputs/apk/tv/release/*.apk | head -n 1)
+          MOB_REL=$(ls app/build/outputs/apk/mobile/release/*.apk | head -n 1)
+          TV_DBG=$(ls app/build/outputs/apk/tv/debug/*.apk | head -n 1)
+          MOB_DBG=$(ls app/build/outputs/apk/mobile/debug/*.apk | head -n 1)
+
+          cp "${MOB_REL}" "release-assets/ParanoidVPN-${TAG}-mobile.apk"
+          cp "${TV_REL}" "release-assets/ParanoidTV-${TAG}-tv.apk"
+          cp "${MOB_DBG}" "release-assets/ParanoidVPN-${TAG}-mobile-debug.apk"
+          cp "${TV_DBG}" "release-assets/ParanoidTV-${TAG}-tv-debug.apk"
           (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
           cat release-assets/SHA256SUMS.txt
 
           python3 - "${TAG}" <<'PY' > release-assets/NOTES.md
           import sys
           tag = sys.argv[1]
-          print(f"""## ParanoidTV {tag} — Wydanie testowe Android TV (Leelbox L1)
+          print(f"""## ParanoidTV & ParanoidVPN {tag} — Android TV + Android Mobile (OLED)
 
-          Lekki, prywatny klient VPN / Proxy w 100% pod pilota (D-Pad) z natywnym rdzeniem `libbox` (`sing-box` + `wireproxy-awg`, ABI `arm64-v8a` i `armeabi-v7a`).
+          Dwa dedykowane, podpisane, natywne pakiety APK na wspólnym rdzeniu `libbox` (`sing-box` + `wireproxy-awg`, ABI `arm64-v8a` i `armeabi-v7a`):
 
           ### Pliki do pobrania
-          - **`ParanoidTV-{tag}.apk`** *(zalecany)* — podpisany, zminifikowany (R8) APK gotowy do instalacji na Android TV (`com.paranoidtv.app`).
-          - **`ParanoidTV-{tag}-debug.apk`** — wariant diagnostyczny (`com.paranoidtv.app.debug`) z rozszerzonymi logami `info` wyłącznie w pamięci RAM (zakładka **Logi**).
+          - **`ParanoidVPN-{tag}-mobile.apk`** *(telefon — Realme GT 7T / Android 15)* — nowoczesny techniczny UI AMOLED (edge-to-edge), Hero Connection Reactor, dwukanałowy wykres przepustowości na żywo, 2×2 Hero Stats, Quick Settings Tile, import ze schowka / `.conf` / QR LAN oraz Split Tunneling z wyszukiwarką (`com.paranoidtv.mobile`).
+          - **`ParanoidTV-{tag}-tv.apk`** *(Android TV — Leelbox L1)* — lekki UI w 100% pod pilota D-Pad (`com.paranoidtv.app`).
+          - **`ParanoidVPN-{tag}-mobile-debug.apk`** i **`ParanoidTV-{tag}-tv-debug.apk`** — warianty diagnostyczne z rozszerzonymi logami `info` wyłącznie w pamięci RAM.
 
-          ### Najważniejsze funkcje
-          - **WireGuard (Off)** — natywny endpoint WireGuard (`sing-box`), MTU 1280.
-          - **AmneziaWG (Anti-DPI)** — wbudowany most `wireproxy-awg` z losowymi pakietami junk i zbieraniem logów wyłącznie w RAM.
-          - **Hysteria2 / VLESS + Reality / Shadowsocks / Chaining (VPS → Proton)** — pełna obsługa własnego VPS.
-          - **Twardy Kill Switch** + **DNS over HTTPS (Quad9 / Mullvad / Cloudflare)** po bezpośrednim IP z TLS SNI + **Blokada IPv6**.
-          - **Import `.conf`** przez lokalny serwer QR LAN (auto-stop 60 s) lub plik/USB.
-          - **Zero telemetrii, zero logów na dysku, szyfrowanie Android Keystore**.
-
-          ### Szybka instalacja na Leelbox L1 (ADB)
+          ### Szybka instalacja (ADB)
           ```bash
+          # Telefon (Realme GT 7T)
+          adb install -r ParanoidVPN-{tag}-mobile.apk
+
+          # Android TV (Leelbox L1)
           adb connect <IP_TV>:5555
-          adb install -r ParanoidTV-{tag}.apk
+          adb install -r ParanoidTV-{tag}-tv.apk
           ```
           """.replace("\n          ", "\n"))
           PY
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "release-assets/ParanoidTV-${TAG}.apk" "release-assets/ParanoidTV-${TAG}-debug.apk" release-assets/SHA256SUMS.txt --clobber
+            gh release upload "${TAG}" \
+              "release-assets/ParanoidVPN-${TAG}-mobile.apk" \
+              "release-assets/ParanoidTV-${TAG}-tv.apk" \
+              "release-assets/ParanoidVPN-${TAG}-mobile-debug.apk" \
+              "release-assets/ParanoidTV-${TAG}-tv-debug.apk" \
+              release-assets/SHA256SUMS.txt --clobber
           else
             gh release create "${TAG}" \
-              "release-assets/ParanoidTV-${TAG}.apk" \
-              "release-assets/ParanoidTV-${TAG}-debug.apk" \
+              "release-assets/ParanoidVPN-${TAG}-mobile.apk" \
+              "release-assets/ParanoidTV-${TAG}-tv.apk" \
+              "release-assets/ParanoidVPN-${TAG}-mobile-debug.apk" \
+              "release-assets/ParanoidTV-${TAG}-tv-debug.apk" \
               release-assets/SHA256SUMS.txt \
-              --title "ParanoidTV ${TAG} (Android TV)" \
+              --title "ParanoidTV & ParanoidVPN ${TAG} (TV + Mobile)" \
               --notes-file release-assets/NOTES.md
           fi

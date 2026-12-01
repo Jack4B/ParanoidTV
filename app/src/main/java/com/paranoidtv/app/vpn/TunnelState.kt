@@ -17,12 +17,23 @@ data class TunnelState(
     val status: TunnelStatus = TunnelStatus.STOPPED,
     val activeProfileName: String? = null,
     val activeMode: MaskingMode? = null,
+    val activeEndpoint: String? = null,
+    val tunIp: String? = null,
     val pingMs: Int? = null,
+    val connectedAtElapsedMs: Long? = null,
     val uplinkBytes: Long = 0L,
     val downlinkBytes: Long = 0L,
+    val uplinkSpeedBps: Long = 0L,
+    val downlinkSpeedBps: Long = 0L,
+    val downlinkHistory: List<Long> = emptyList(),
+    val uplinkHistory: List<Long> = emptyList(),
     val errorMessage: String? = null,
     val alwaysOnLockdown: Boolean = false,
-)
+) {
+    companion object {
+        const val MAX_HISTORY_SAMPLES = 28
+    }
+}
 
 object TunnelStateHolder {
     private val _state = MutableStateFlow(TunnelState())
@@ -32,5 +43,20 @@ object TunnelStateHolder {
 
     fun update(transform: (TunnelState) -> TunnelState) {
         _state.value = transform(_state.value)
+    }
+
+    fun recordTrafficSample(upTotal: Long, downTotal: Long, upBps: Long, downBps: Long) {
+        update { prev ->
+            val nextDown = (prev.downlinkHistory + downBps).takeLast(TunnelState.MAX_HISTORY_SAMPLES)
+            val nextUp = (prev.uplinkHistory + upBps).takeLast(TunnelState.MAX_HISTORY_SAMPLES)
+            prev.copy(
+                uplinkBytes = upTotal,
+                downlinkBytes = downTotal,
+                uplinkSpeedBps = upBps,
+                downlinkSpeedBps = downBps,
+                downlinkHistory = nextDown,
+                uplinkHistory = nextUp,
+            )
+        }
     }
 }

@@ -1,18 +1,36 @@
-# ParanoidTV
+# ParanoidTV & ParanoidVPN (Mobile)
 
 [![Android CI](https://github.com/Jack4B/ParanoidTV/actions/workflows/ci.yml/badge.svg)](https://github.com/Jack4B/ParanoidTV/actions/workflows/ci.yml)
 ![Android TV](https://img.shields.io/badge/Android%20TV-12%2B%20(D--Pad)-4CC6D8?style=flat)
-![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose%20TV-7F52FF?style=flat)
+![Android Mobile](https://img.shields.io/badge/Android%20Mobile-15%20AMOLED%20(Realme%20GT%207T)-34D399?style=flat)
+![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat)
 ![Privacy](https://img.shields.io/badge/Privacy-Zero%20Telemetry%20%7C%20RAM%20Logs-4ADE80?style=flat)
 ![License](https://img.shields.io/badge/License-GPLv3-blue?style=flat)
 
-**ParanoidTV** to lekki, prywatny klient VPN / Proxy zaprojektowany w 100% pod pilota (D-Pad) dla **Android TV** (urządzenie docelowe: **Leelbox L1**, Android TV 12, 4 GB RAM).
+Lekki, prywatny klient VPN / Proxy w dwóch dedykowanych wariantach na wspólnym rdzeniu `libbox` (`sing-box` + `wireproxy-awg`):
+- **ParanoidTV (`tv`)** — zaprojektowany w 100% pod pilota (D-Pad) dla **Android TV** (docelowo **Leelbox L1**, Android TV 12, 4 GB RAM).
+- **ParanoidVPN (`mobile`)** — nowoczesny, techniczny interfejs OLED dla smartfonów **Android 15** (docelowo **Realme GT 7T**, edge-to-edge AMOLED 120Hz, Hero Connection Reactor, wykres przepustowości na żywo, Quick Settings Tile, import ze schowka / `.conf` / QR LAN).
 
 Zbudowany jako radykalnie odchudzony fork `VPN4TV/vpn4tv-native` (usunięto Telegram, subskrypcje, Play Core, crash uploadery, Room, CMake i telemetrię) z naciskiem na **privacy-first** oraz zaawansowane maskowanie ruchu **Anti-DPI**.
 
 ---
 
-## Makiety ekranów (Android TV — 100% D-Pad)
+## Wersja mobilna — ParanoidVPN (Realme GT 7T / Android 15 AMOLED)
+
+> Kliknij dowolną makietę, aby otworzyć pełny widok wektorowy `420×900`.
+
+| Dashboard (Hero & Telemetria) | Profile & Szybki Import | Ustawienia & Anti-DPI | Konsola RAM |
+| :---: | :---: | :---: | :---: |
+| [![Mobile Dashboard — Hero Orb, Sparkline i Hero Stats](docs/mockups/mobile-dashboard.svg)](docs/mockups/mobile-dashboard.svg) | [![Mobile Profile — Plik, Schowek, Wklej, QR LAN](docs/mockups/mobile-profiles.svg)](docs/mockups/mobile-profiles.svg) | [![Mobile Ustawienia — Anti-DPI 2x3, DoH SNI, MTU](docs/mockups/mobile-settings.svg)](docs/mockups/mobile-settings.svg) | [![Mobile Konsola RAM — zero zapisu na dysk](docs/mockups/mobile-logs.svg)](docs/mockups/mobile-logs.svg) |
+| **Hero Connection Reactor**, stoper sesji, dwukanałowy wykres prędkości na żywo i kafelki `PING / ANTI-DPI / DOH / IP`. | **1-tap import ze schowka**, wybór pliku `.conf`, ręczne wklejenie URI VPS i **QR LAN (60 s)**. | **Siatka 2×3 trybów Anti-DPI**, twardy **Kill Switch**, **Blokada IPv6**, **DoH + TLS SNI**, **MTU** i **Split Tunneling** z wyszukiwarką. | **Tylko RAM (300 linii)**, filtry poziomów, kopiowanie redagowanych logów i zero plików na dysku. |
+
+Dodatkowo w wersji mobilnej:
+- **Quick Settings Tile** — kafel w górnej belce szybkich ustawień Androida 15 / Realme UI 6 do włączania/wyłączania VPN jednym tapnięciem.
+- **Wyszukiwarka Split Tunneling** — szybkie wykluczanie aplikacji bankowych, mObywatel lub streamingowych.
+
+---
+
+## Wersja Android TV — ParanoidTV (Leelbox L1 — 100% D-Pad)
 
 > Kliknij dowolną makietę, aby otworzyć pełny widok wektorowy `1280×720`.
 
@@ -32,7 +50,7 @@ Zbudowany jako radykalnie odchudzony fork `VPN4TV/vpn4tv-native` (usunięto Tele
 
 | Tryb | Silnik / protokół | Wymagania | Zastosowanie |
 | :--- | :--- | :--- | :--- |
-| **Off** | Czysty WireGuard (`sing-box`, MTU `1280`) | Profil `.conf` (np. Proton VPN) | Maksymalna szybkość w sieciach bez DPI |
+| **Off** | Natywny endpoint WireGuard (`sing-box`, MTU `1280`) | Profil `.conf` (np. Proton VPN) | Maksymalna szybkość w sieciach bez DPI |
 | **AmneziaWG** | `wireproxy-awg` (losowe pakiety junk + parametry `Jc/Jmin/Jmax/S1/S2/H1-H4`) | Profil `.conf` (Proton / AmneziaWG) | Skuteczne maskowanie nagłówków WireGuard przed DPI |
 | **Hysteria2** | Natywny `sing-box` (QUIC / HTTP3) | URI `hy2://` własnego VPS | Wysoka przepustowość przy silnym dławieniu UDP |
 | **VLESS + Reality** | Natywny `sing-box` (TLS 1.3 + uTLS) | URI `vless://` własnego VPS | Ruch nieodróżnialny od zwykłego HTTPS |
@@ -47,12 +65,12 @@ Zbudowany jako radykalnie odchudzony fork `VPN4TV/vpn4tv-native` (usunięto Tele
 - **Zero logów na dysku** — logi sesji działają wyłącznie w kołowym buforze w pamięci RAM (maks. 300 linii) z automatyczną redakcją kluczy prywatnych i tokenów.
 - **Szyfrowany magazyn** — profile WireGuard, konfiguracje VPS i ustawienia są szyfrowane przez `EncryptedSharedPreferences` + **Android Keystore** (`android:allowBackup="false"`).
 - **Twardy Kill Switch** — w razie błędu lub zerwania tunelu utrzymuje blokujący interfejs TUN bez `allowBypass()`, całkowicie odcinając ruch poza VPN (+ skrót do systemowego *Always-on VPN*).
-- **Szyfrowany DNS (DoH) + DNS Leak Protection** — przechwytywanie zapytań DNS (port `53` → DoH w tunelu) oraz bootstrap po surowym IP bez pętli DNS:
-  - **Quad9** (`9.9.9.9`)
-  - **Mullvad** (`194.242.2.2`)
-  - **Cloudflare** (`1.1.1.1`)
+- **Szyfrowany DNS (DoH + TLS SNI) + DNS Leak Protection** — przechwytywanie zapytań DNS (port `53` → DoH w tunelu) po surowym IP z jawnym SNI (zero pętli DNS i zero UDP 53):
+  - **Quad9** (`9.9.9.9` / `dns.quad9.net`)
+  - **Mullvad** (`194.242.2.2` / `dns.mullvad.net`)
+  - **Cloudflare** (`1.1.1.1` / `cloudflare-dns.com`)
 - **Blokada IPv6** — zapobiega wyciekom IPv6 przy profilach IPv4.
-- **Split Tunneling** — wykluczanie wybranych aplikacji Android TV z tunelu VPN (np. lokalne aplikacje lub wybrane serwisy streamingowe).
+- **Split Tunneling** — wykluczanie wybranych aplikacji z tunelu VPN.
 
 ---
 
@@ -60,62 +78,46 @@ Zbudowany jako radykalnie odchudzony fork `VPN4TV/vpn4tv-native` (usunięto Tele
 
 ```mermaid
 flowchart LR
-    REMOTE["Pilot Android TV (D-Pad)"] --> UI["Jetpack Compose for TV\nDashboard • Profile • Ustawienia • Logi RAM"]
-    UI --> STORE["SecureStorage\nEncryptedSharedPreferences + Keystore"]
-    UI --> IMPORT["Import .conf\nQR LAN HTTP (60 s) / Plik USB"]
-    IMPORT --> STORE
-    STORE --> BUILDER["ParanoidConfigBuilder\nJSON sing-box + Anti-DPI + DoH"]
-    BUILDER --> VPN["ParanoidVpnService\nTwardy Kill Switch TUN + Split Tunneling"]
+    TV["Android TV (D-Pad)\nflavor: tv"] --> CORE_UI["Wspólna warstwa\nSecureStorage + ConfigImporter"]
+    PHONE["Smartfon Android 15\nflavor: mobile + QS Tile"] --> CORE_UI
+    CORE_UI --> BUILDER["ParanoidConfigBuilder\nsing-box JSON + Anti-DPI + DoH SNI"]
+    BUILDER --> VPN["ParanoidVpnService\nKill Switch TUN + Split Tunneling + Live Stats"]
     VPN --> CORE["libbox.aar (arm64-v8a / armeabi-v7a)\nsing-box + wireproxy-awg"]
     CORE --> NET["Zaszyfrowany tunel VPN\nWireGuard / AmneziaWG / Reality / Hysteria2"]
 ```
 
 ---
 
-## Pobieranie gotowego APK (GitHub Actions) i instalacja na Leelbox L1
+## Pobieranie gotowych APK (GitHub Releases)
 
-Każdy push na `main` uruchamia workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml), który:
-1. Uruchamia testy jednostkowe (`WireGuardParserTest`, `VpsUriParserTest`, `ParanoidConfigBuilderTest`, `MemoryLogStoreAndPrivacyTest`).
-2. Buduje natywny `libbox.aar` (`arm64-v8a` + `armeabi-v7a`, z tagami `with_wireguard` i `wireproxy-awg`).
-3. Publikuje gotowe artefakty APK w zakładce **Actions**:
-   - `paranoidtv-native-debug-apk` — gotowy do natychmiastowej instalacji (`adb install`) pełny APK z natywnym rdzeniem VPN.
-   - `paranoidtv-native-release-unsigned-apk` — zoptymalizowany przez R8 build release (do podpisania własnym kluczem).
-   - `libbox-aar` — skompilowana biblioteka natywna do lokalnych buildów.
-
-### Szybka instalacja przez ADB (Leelbox L1)
+Gotowe, podpisane, natywne pliki APK są publikowane w [GitHub Releases](https://github.com/Jack4B/ParanoidTV/releases):
+- **`ParanoidVPN-vX.Y.Z-mobile.apk`** — wersja na telefon (**Realme GT 7T** / Android 15, `com.paranoidtv.mobile`).
+- **`ParanoidTV-vX.Y.Z-tv.apk`** — wersja na **Android TV** (**Leelbox L1**, `com.paranoidtv.app`).
 
 ```bash
-# 1. Pobierz najnowszy natywny APK z GitHub Actions
-gh run download -R Jack4B/ParanoidTV -n paranoidtv-native-debug-apk
-
-# 2. Zainstaluj na Android TV (Leelbox L1)
-adb connect <IP_TWOJEGO_TV>:5555
-adb install -r ParanoidTV-*-debug.apk
+# Instalacja przez ADB na telefonie lub TV
+adb install -r ParanoidVPN-v0.2.0-mobile.apk
+adb install -r ParanoidTV-v0.2.0-tv.apk
 ```
 
 ---
 
 ## Budowanie ze źródeł
 
-### 1. Szybki build deweloperski / testowy (UI + testy jednostkowe)
+### 1. Szybki build deweloperski / testowy (UI + testy jednostkowe dla obu flavorów)
 
 ```bash
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testTvDebugUnitTest testMobileDebugUnitTest assembleTvDebug assembleMobileDebug
 ```
 
-Jeśli w katalogu `app/libs/` nie ma jeszcze pliku `libbox.aar`, Gradle automatycznie kompiluje projekt z lekkim modułem `:libbox-stub` (`BuildConfig.HAS_LIBBOX_NATIVE = false`), co pozwala szybko testować cały UI na Android TV / emulatorze oraz wszystkie testy jednostkowe bez instalacji Go i NDK.
+Jeśli w katalogu `app/libs/` nie ma jeszcze pliku `libbox.aar`, Gradle automatycznie kompiluje projekt z lekkim modułem `:libbox-stub` (`BuildConfig.HAS_LIBBOX_NATIVE = false`).
 
 ### 2. Pełny build produkcyjny z natywnym rdzeniem `libbox.aar`
 
-Do realnego zestawiania tunelu VPN (sing-box + AmneziaWG `wireproxy-awg`) zbuduj `libbox.aar` z forka `VPN4TV/sing-box-xhttp` (gałąź `bridge-udp`), używając skryptu [`scripts/build_libbox.sh`](scripts/build_libbox.sh):
-
 ```bash
 bash scripts/build_libbox.sh
-# Skopiuj wynikowy libbox.aar do app/libs/libbox.aar, a następnie:
-./gradlew assembleRelease
+./gradlew assembleTvRelease assembleMobileRelease
 ```
-
-Po wykryciu `app/libs/libbox.aar` Gradle automatycznie przełącza flagę `BuildConfig.HAS_LIBBOX_NATIVE = true` i dołącza natywne biblioteki `arm64-v8a` oraz `armeabi-v7a`.
 
 ---
 

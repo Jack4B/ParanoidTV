@@ -1,5 +1,6 @@
 package com.paranoidtv.app.vpn
 
+import android.os.SystemClock
 import com.paranoidtv.app.privacy.MemoryLogStore
 import io.nekohasekai.libbox.CommandClient
 import io.nekohasekai.libbox.CommandClientHandler
@@ -17,7 +18,7 @@ import io.nekohasekai.libbox.StringIterator
  * Klient strumienia statusu, opóźnień (ping) oraz logów RAM z rdzenia `libbox`.
  */
 class LibboxCommandClient(
-    private val onStatus: (uplink: Long, downlink: Long) -> Unit,
+    private val onStatus: (uplinkTotal: Long, downlinkTotal: Long, uplinkBps: Long, downlinkBps: Long) -> Unit,
     private val onDelay: (delayMs: Int?) -> Unit,
 ) {
     @Volatile
@@ -25,6 +26,10 @@ class LibboxCommandClient(
 
     @Volatile
     private var logLevel = Int.MAX_VALUE
+
+    private var lastSampleElapsedMs: Long = 0L
+    private var lastUplinkTotal: Long = -1L
+    private var lastDownlinkTotal: Long = -1L
 
     private val handler = object : CommandClientHandler {
         override fun connected() {}
@@ -55,7 +60,21 @@ class LibboxCommandClient(
 
         override fun writeStatus(message: StatusMessage?) {
             if (message != null) {
-                onStatus(message.uplinkTotal, message.downlinkTotal)
+                val now = SystemClock.elapsedRealtime()
+                val upTotal = message.uplinkTotal.coerceAtLeast(0L)
+                val downTotal = message.downlinkTotal.coerceAtLeast(0L)
+                val (upBps, downBps) = if (lastUplinkTotal >= 0L && lastSampleElapsedMs > 0L && now > lastSampleElapsedMs) {
+                    val dtMs = (now - lastSampleElapsedMs).coerceAtLeast(250L)
+                    val dUp = (upTotal - lastUplinkTotal).coerceAtLeast(0L)
+                    val dDown = (downTotal - lastDownlinkTotal).coerceAtLeast(0L)
+                    ((dUp * 1000L) / dtMs) to ((dDown * 1000L) / dtMs)
+                } else {
+                    0L to 0L
+                }
+                lastSampleElapsedMs = now
+                lastUplinkTotal = upTotal
+                lastDownlinkTotal = downTotal
+                onStatus(upTotal, downTotal, upBps, downBps)
             }
         }
 

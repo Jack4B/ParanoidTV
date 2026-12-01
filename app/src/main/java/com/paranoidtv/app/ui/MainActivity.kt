@@ -1,19 +1,27 @@
 package com.paranoidtv.app.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
+import com.paranoidtv.app.BuildConfig
 import com.paranoidtv.app.privacy.MemoryLogStore
 import com.paranoidtv.app.transfer.ConfigImporter
 import com.paranoidtv.app.ui.theme.ParanoidTVTheme
@@ -26,7 +34,14 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private var lastBackEventTime = 0L
+    private var requestedNotifications = false
     private val importBannerState = mutableStateOf<String?>(null)
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        // Proceed regardless; VPN ForegroundService runs even without notification display.
+    }
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -50,17 +65,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
+        if (BuildConfig.IS_MOBILE_UI) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            )
+        }
         super.onCreate(savedInstanceState)
 
         handleViewIntent(intent)
 
         setContent {
             ParanoidTVTheme {
-                ParanoidNavigation(
+                PlatformRoot(
                     onConnect = { requestConnect() },
                     onDisconnect = { ParanoidVpnService.stop(this) },
                     onReleaseKillSwitch = { ParanoidVpnService.releaseKillSwitch(this) },
+                    onMeasurePing = { ParanoidVpnService.measurePing(this) },
                     onPickConfigFile = { launchConfigPicker() },
+                    onImportRawText = { raw, name -> importRawConfig(raw, name) },
                     importBanner = importBannerState.value,
                     onClearImportBanner = { importBannerState.value = null },
                 )
@@ -78,7 +101,10 @@ class MainActivity : ComponentActivity() {
      * Debounce podwójnego kliknięcia przycisku BACK na pilotach Android TV (300 ms).
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
+        if (!BuildConfig.IS_MOBILE_UI &&
+            event.keyCode == KeyEvent.KEYCODE_BACK &&
+            event.action == KeyEvent.ACTION_DOWN
+        ) {
             val now = SystemClock.elapsedRealtime()
             if (now - lastBackEventTime < 300L) return true
             lastBackEventTime = now
@@ -86,7 +112,22 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private fun maybeRequestNotificationPermission() {
+        if (!BuildConfig.IS_MOBILE_UI || requestedNotifications) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                requestedNotifications = true
+                runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
+    }
+
     private fun requestConnect() {
+        maybeRequestNotificationPermission()
         TunnelStateHolder.update { it.copy(errorMessage = null) }
         val prepareIntent = runCatching { VpnService.prepare(this) }.getOrElse { err ->
             val msg = "Brak obsługi VpnService na tym urządzeniu: ${err.message}"
@@ -111,8 +152,16 @@ class MainActivity : ComponentActivity() {
                 arrayOf("text/plain", "application/octet-stream", "application/x-wireguard-config", "*/*"),
             )
         }.onFailure {
-            importBannerState.value = "Brak systemowego menedżera plików na TV — użyj opcji Importuj przez QR."
+            importBannerState.value = "Brak systemowego menedżera plików — użyj opcji Importuj przez QR lub Schowek."
         }
+    }
+
+    private fun importRawConfig(rawText: String, suggestedName: String? = null) {
+        val result = ConfigImporter.importRaw(rawText, suggestedName)
+        importBannerState.value = result.fold(
+            onSuccess = { "✓ $it" },
+            onFailure = { "✗ ${it.message ?: "Błąd importu konfiguracji"}" },
+        )
     }
 
     private fun handleViewIntent(intent: Intent?) {

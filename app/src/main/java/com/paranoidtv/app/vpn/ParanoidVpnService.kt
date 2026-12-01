@@ -11,6 +11,7 @@ import android.net.IpPrefix
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -66,6 +67,10 @@ class ParanoidVpnService :
 
             ACTION_RELOAD -> {
                 serviceScope.launch { reloadTunnel() }
+            }
+
+            ACTION_PING -> {
+                serviceScope.launch { triggerUrlTest() }
             }
 
             else -> {
@@ -286,6 +291,11 @@ class ParanoidVpnService :
                     status = TunnelStatus.STARTED,
                     activeProfileName = profile?.name ?: settings.vpsConfig?.label,
                     activeMode = generated.activeMode,
+                    activeEndpoint = profile?.endpointDisplay ?: settings.vpsConfig?.endpointDisplay,
+                    tunIp = profile?.ipv4Address() ?: "172.19.0.1",
+                    connectedAtElapsedMs = SystemClock.elapsedRealtime(),
+                    downlinkHistory = emptyList(),
+                    uplinkHistory = emptyList(),
                     errorMessage = null,
                 )
             }
@@ -294,14 +304,7 @@ class ParanoidVpnService :
             // Trigger initial URLTest for Dashboard ping metric
             serviceScope.launch {
                 delay(1500)
-                runCatching {
-                    val c = Libbox.newStandaloneCommandClient()
-                    try {
-                        c.urlTest("auto")
-                    } finally {
-                        c.disconnect()
-                    }
-                }
+                triggerUrlTest()
             }
         } catch (t: Throwable) {
             MemoryLogStore.error("Start tunelu nie powiódł się: ${t.message ?: t.javaClass.simpleName}")
@@ -444,11 +447,23 @@ class ParanoidVpnService :
         }
     }
 
+    private fun triggerUrlTest() {
+        if (TunnelStateHolder.current.status != TunnelStatus.STARTED) return
+        runCatching {
+            val c = Libbox.newStandaloneCommandClient()
+            try {
+                c.urlTest("auto")
+            } finally {
+                c.disconnect()
+            }
+        }
+    }
+
     private fun startTelemetryClient() {
         commandClient?.disconnect()
         commandClient = LibboxCommandClient(
-            onStatus = { up, down ->
-                TunnelStateHolder.update { it.copy(uplinkBytes = up, downlinkBytes = down) }
+            onStatus = { upTotal, downTotal, upBps, downBps ->
+                TunnelStateHolder.recordTrafficSample(upTotal, downTotal, upBps, downBps)
             },
             onDelay = { delayMs ->
                 TunnelStateHolder.update { it.copy(pingMs = delayMs) }
@@ -565,6 +580,7 @@ class ParanoidVpnService :
         const val ACTION_START = "com.paranoidtv.app.ACTION_START"
         const val ACTION_STOP = "com.paranoidtv.app.ACTION_STOP"
         const val ACTION_RELOAD = "com.paranoidtv.app.ACTION_RELOAD"
+        const val ACTION_PING = "com.paranoidtv.app.ACTION_PING"
         const val ACTION_RELEASE_KILL_SWITCH = "com.paranoidtv.app.ACTION_RELEASE_KILL_SWITCH"
 
         fun start(context: Context) {
@@ -585,6 +601,13 @@ class ParanoidVpnService :
         fun reloadIfRunning(context: Context) {
             if (TunnelStateHolder.current.status == TunnelStatus.STARTED) {
                 val intent = Intent(context, ParanoidVpnService::class.java).setAction(ACTION_RELOAD)
+                context.startService(intent)
+            }
+        }
+
+        fun measurePing(context: Context) {
+            if (TunnelStateHolder.current.status == TunnelStatus.STARTED) {
+                val intent = Intent(context, ParanoidVpnService::class.java).setAction(ACTION_PING)
                 context.startService(intent)
             }
         }

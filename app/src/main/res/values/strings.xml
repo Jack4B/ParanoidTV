@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ParanoidTV</string>
     <string name="app_tagline">PRIVACY. CONTROL. FREEDOM.</string>
 
     <string name="notification_channel_vpn">Połączenie VPN</string>
-    <string name="notification_channel_vpn_desc">Status aktywnego tunelu ParanoidTV i ochrony Kill Switch</string>
+    <string name="notification_channel_vpn_desc">Status aktywnego tunelu VPN i ochrony Kill Switch</string>
     <string name="status_connecting">Łączenie z tunelem…</string>
     <string name="status_connected">Połączono bezpiecznie</string>
     <string name="status_disconnecting">Rozłączanie…</string>
     <string name="status_kill_switch_blocked">Kill Switch aktywny — ruch zablokowany</string>
     <string name="action_disconnect">Rozłącz</string>
+    <string name="qs_tile_label">ParanoidVPN</string>
 </resources>

@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 900" width="420" height="900" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <rect x="6" y="6" width="408" height="888" rx="44" fill="#06090D" stroke="#223040" stroke-width="3"/>
+  <circle cx="210" cy="28" r="6" fill="#0F151D" stroke="#1E2B3A" stroke-width="1"/>
+  <text x="34" y="33" font-size="12" font-weight="600" fill="#8B9EB0" font-family="ui-monospace, Consolas, monospace">21:17</text>
+  <text x="386" y="33" text-anchor="end" font-size="11" font-weight="600" fill="#8B9EB0" font-family="ui-monospace, Consolas, monospace">5G  VPN  93%</text>
+
+  <!-- Title + Toolbar -->
+  <g transform="translate(24, 62)">
+    <text x="0" y="24" font-size="25" font-weight="700" fill="#F1F5F9">Konsola RAM</text>
+    <text x="0" y="42" font-size="10.5" fill="#56687A" font-family="ui-monospace, Consolas, monospace">128/300 linii • zero zapisu na dysk • redakcja kluczy</text>
+  </g>
+
+  <!-- Filter Chips -->
+  <g transform="translate(24, 124)" font-size="11" font-weight="700" font-family="ui-monospace, Consolas, monospace">
+    <rect width="86" height="34" rx="10" fill="#38E1F5" fill-opacity="0.16" stroke="#38E1F5"/>
+    <text x="43" y="21" text-anchor="middle" fill="#38E1F5">Wszystkie</text>
+
+    <rect x="95" width="86" height="34" rx="10" fill="#0D131B" stroke="#1D2B3A"/>
+    <text x="138" y="21" text-anchor="middle" fill="#8B9EB0">Info</text>
+
+    <rect x="190" width="86" height="34" rx="10" fill="#0D131B" stroke="#1D2B3A"/>
+    <text x="233" y="21" text-anchor="middle" fill="#8B9EB0">Ostrz.</text>
+
+    <rect x="285" width="87" height="34" rx="10" fill="#0D131B" stroke="#1D2B3A"/>
+    <text x="328" y="21" text-anchor="middle" fill="#8B9EB0">Błędy</text>
+  </g>
+
+  <!-- Console Card -->
+  <g transform="translate(24, 172)">
+    <rect width="372" height="636" rx="18" fill="#0D131B" stroke="#1D2B3A"/>
+    <g transform="translate(14, 24)" font-size="10.5" font-family="ui-monospace, Consolas, monospace">
+      <text y="0" fill="#34D399">21:14:01 [I] Rdzeń libbox gotowy (sing-box-xhttp)</text>
+      <text y="22" fill="#8B9EB0">21:14:02 [I] Keystore AES-256-GCM: wczytano 3 profile</text>
+      <text y="44" fill="#F1F5F9">21:14:05 [I] Start tunelu: profil=Proton PL #1,</text>
+      <text y="60" fill="#F1F5F9">             tryb=AmneziaWG, DoH=Quad9, MTU=1280</text>
+      <text y="84" fill="#38E1F5">21:14:05 [I] CommandServer uruchomiony (protect OK)</text>
+      <text y="106" fill="#38E1F5">21:14:05 [I] Most AmneziaWG (wireproxy-awg) aktywny</text>
+      <text y="128" fill="#8B9EB0">21:14:06 [I] [awg] Jc=4 Jmin=40 Jmax=70 → handshake</text>
+      <text y="150" fill="#8B9EB0">21:14:06 [I] [awg] peer key=[REDACTED] connected</text>
+      <text y="172" fill="#F1F5F9">21:14:06 [I] inbound/tun: MTU 1280, IPv6 reject ON</text>
+      <text y="194" fill="#F1F5F9">21:14:06 [I] dns: https://9.9.9.9 (SNI dns.quad9.net)</text>
+      <text y="216" fill="#34D399">21:14:06 [I] Tunel ParanoidTV aktywny (AmneziaWG)</text>
+      <text y="238" fill="#F1F5F9">21:14:08 [I] urltest/auto: awg-bridge latency 24 ms</text>
+      <text y="260" fill="#FBBF24">21:14:15 [W] Split Tunneling: pominięto 2 pakiety</text>
+      <text y="282" fill="#8B9EB0">21:15:10 [I] dns/hijack: 100% zapytań przez DoH</text>
+      <text y="304" fill="#8B9EB0">21:16:02 [I] [awg] keepalive OK (25s)</text>
+      <text y="326" fill="#34D399">21:17:00 [I] urltest/auto: awg-bridge latency 24 ms</text>
+    </g>
+
+    <!-- Bottom RAM privacy badge inside console -->
+    <rect x="14" y="586" width="344" height="36" rx="10" fill="#101822" stroke="#1D2B3A"/>
+    <text x="186" y="608" text-anchor="middle" font-size="10" fill="#34D399" font-family="ui-monospace, Consolas, monospace">ZERO PLIKÓW NA DYSKU • REDAGOWANE KLUCZE • RING BUFFER</text>
+  </g>
+
+  <!-- Bottom Navigation Bar (Logi Active) -->
+  <g transform="translate(12, 826)">
+    <rect width="396" height="62" rx="28" fill="#0D131B" stroke="#1D2B3A" stroke-width="1"/>
+    <g transform="translate(22, 8)">
+      <path d="M37,9 L44,12 V17 C44,21 41,24 37,25 C33,24 30,21 30,17 V12 Z" fill="none" stroke="#8B9EB0" stroke-width="1.6"/>
+      <text x="37" y="38" text-anchor="middle" font-size="10.5" fill="#8B9EB0">Start</text>
+    </g>
+    <g transform="translate(114, 8)">
+      <rect x="29" y="10" width="16" height="14" rx="3" fill="none" stroke="#8B9EB0" stroke-width="1.6"/>
+      <line x1="33" y1="15" x2="41" y2="15" stroke="#8B9EB0" stroke-width="1.5"/>
+      <line x1="33" y1="19" x2="39" y2="19" stroke="#8B9EB0" stroke-width="1.5"/>
+      <text x="37" y="38" text-anchor="middle" font-size="10.5" fill="#8B9EB0">Profile</text>
+    </g>
+    <g transform="translate(206, 8)">
+      <circle cx="37" cy="17" r="3.2" fill="none" stroke="#8B9EB0" stroke-width="1.6"/>
+      <circle cx="37" cy="17" r="7" fill="none" stroke="#8B9EB0" stroke-width="1.6" stroke-dasharray="2.5 2"/>
+      <text x="37" y="38" text-anchor="middle" font-size="10.5" fill="#8B9EB0">Opcje</text>
+    </g>
+    <g transform="translate(298, 8)">
+      <rect width="74" height="44" rx="12" fill="#38E1F5" fill-opacity="0.14"/>
+      <rect x="28" y="10" width="18" height="14" rx="3" fill="none" stroke="#38E1F5" stroke-width="1.8"/>
+      <polyline points="32,14 35,17 32,20" fill="none" stroke="#38E1F5" stroke-width="1.8" stroke-linecap="round"/>
+      <line x1="37" y1="20" x2="42" y2="20" stroke="#38E1F5" stroke-width="1.8" stroke-linecap="round"/>
+      <text x="37" y="38" text-anchor="middle" font-size="10.5" font-weight="600" fill="#38E1F5">Logi</text>
+    </g>
+  </g>
+</svg>
