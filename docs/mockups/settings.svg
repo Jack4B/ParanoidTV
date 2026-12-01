@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B0F14"/>
+      <stop offset="100%" stop-color="#10171F"/>
+    </linearGradient>
+    <linearGradient id="activeNav" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#4CC6D8" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#1A232D" stop-opacity="0.6"/>
+    </linearGradient>
+    <filter id="focusGlow" x="-8%" y="-8%" width="116%" height="116%">
+      <feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#4CC6D8" flood-opacity="0.32"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="720" fill="url(#bg)"/>
+
+  <!-- Left Sidebar -->
+  <rect x="0" y="0" width="268" height="720" fill="#0E1319"/>
+  <line x1="268" y1="0" x2="268" y2="720" stroke="#23303C" stroke-width="1"/>
+
+  <g transform="translate(28, 36)">
+    <path d="M18,2 L32,8 L32,21 C32,30 26,36 18,38 C10,36 4,30 4,21 L4,8 Z" fill="none" stroke="#4CC6D8" stroke-width="2.8" stroke-linejoin="round"/>
+    <path d="M14,28 L14,13 L21,13 C25,13 25,21 21,21 L14,21" fill="none" stroke="#4CC6D8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="46" y="28" font-size="24" font-weight="700" fill="#F2F6FA">Paranoid<tspan fill="#4CC6D8" font-weight="600">TV</tspan></text>
+  </g>
+
+  <text x="40" y="122" font-size="12" font-weight="600" fill="#60707E" letter-spacing="1.6">ANDROID TV</text>
+
+  <g transform="translate(24, 148)">
+    <!-- Start -->
+    <path d="M18,24 L27,16 L36,24 M21,22 V31 H33 V22" fill="none" stroke="#8B9AA8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="48" y="29" font-size="17" fill="#8B9AA8">Start</text>
+
+    <!-- Profile -->
+    <g transform="translate(18, 70)" stroke="#8B9AA8" stroke-width="1.8" fill="none">
+      <rect x="0" y="1" width="18" height="16" rx="3"/>
+      <line x1="4" y1="7" x2="14" y2="7"/>
+      <line x1="4" y1="12" x2="11" y2="12"/>
+    </g>
+    <text x="48" y="85" font-size="17" fill="#8B9AA8">Profile</text>
+
+    <!-- Active Sidebar Pill: Ustawienia -->
+    <g transform="translate(0, 114)">
+      <rect width="220" height="54" rx="12" fill="url(#activeNav)" stroke="#4CC6D8" stroke-opacity="0.55" stroke-width="1.2"/>
+      <g transform="translate(18, 18)" stroke="#4CC6D8" stroke-width="1.8" fill="none">
+        <circle cx="9" cy="9" r="3.5"/>
+        <circle cx="9" cy="9" r="7.5" stroke-dasharray="3 2.5"/>
+      </g>
+      <text x="48" y="33" font-size="17" font-weight="600" fill="#F2F6FA">Ustawienia</text>
+    </g>
+
+    <!-- Logi -->
+    <g transform="translate(17, 190)" stroke="#8B9AA8" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="0" y="1" width="20" height="16" rx="3"/>
+      <polyline points="5,6 9,9 5,12"/>
+      <line x1="11" y1="12" x2="15" y2="12"/>
+    </g>
+    <text x="48" y="205" font-size="17" fill="#8B9AA8">Logi (RAM)</text>
+  </g>
+
+  <text x="32" y="684" font-size="12" fill="#60707E">Zero telemetrii • Zero logów na dysk</text>
+
+  <!-- Right Main Content -->
+  <g transform="translate(324, 44)">
+    <text x="0" y="34" font-size="40" font-weight="700" fill="#F2F6FA">Ustawienia</text>
+    <text x="0" y="66" font-size="17" fill="#8B9AA8">Dostosuj ochronę, szyfrowany DNS i maskowanie Anti-DPI</text>
+
+    <!-- Setting 1: Kill Switch -->
+    <g transform="translate(0, 100)">
+      <rect width="896" height="92" rx="14" fill="#141B22" stroke="#23303C" stroke-width="1.5"/>
+      <path d="M40,29 L54,35 L54,46 C54,54 48,60 40,63 C32,60 26,54 26,46 L26,35 Z" fill="none" stroke="#4CC6D8" stroke-width="2.2" stroke-linejoin="round"/>
+      <text x="80" y="42" font-size="20" font-weight="600" fill="#F2F6FA">Kill Switch</text>
+      <text x="80" y="67" font-size="14" fill="#8B9AA8">Blokuj ruch internetowy gdy VPN jest rozłączony lub zerwany</text>
+      <rect x="814" y="31" width="56" height="30" rx="15" fill="#59A8AD"/>
+      <circle cx="855" cy="46" r="12" fill="#FFFFFF"/>
+    </g>
+
+    <!-- Setting 2: Tryb maskowania (Anti-DPI) — Focused -->
+    <g transform="translate(0, 208)" filter="url(#focusGlow)">
+      <rect width="896" height="128" rx="14" fill="#1C2733" stroke="#4CC6D8" stroke-width="2.5"/>
+      <circle cx="40" cy="46" r="13" fill="none" stroke="#4CC6D8" stroke-width="2.2" stroke-dasharray="4 3"/>
+      <circle cx="40" cy="46" r="5" fill="#4CC6D8"/>
+      <text x="80" y="42" font-size="20" font-weight="700" fill="#F2F6FA">Tryb maskowania (Anti-DPI)</text>
+      <text x="80" y="66" font-size="14" fill="#8B9AA8">Losowe pakiety junk przed sesją WireGuard — aktywna ochrona DPI</text>
+      <text x="870" y="52" text-anchor="end" font-size="17" font-weight="600" fill="#4CC6D8">AmneziaWG  ›</text>
+
+      <!-- Supported Mode Pills -->
+      <g transform="translate(80, 84)" font-size="12" font-weight="600">
+        <rect x="0" y="0" width="54" height="26" rx="6" fill="#0B0F14" stroke="#23303C"/>
+        <text x="18" y="17" fill="#8B9AA8">Off</text>
+
+        <rect x="64" y="0" width="104" height="26" rx="6" fill="#4CC6D8" fill-opacity="0.18" stroke="#4CC6D8"/>
+        <text x="78" y="17" fill="#4CC6D8">AmneziaWG</text>
+
+        <rect x="178" y="0" width="88" height="26" rx="6" fill="#0B0F14" stroke="#23303C"/>
+        <text x="192" y="17" fill="#8B9AA8">Hysteria2</text>
+
+        <rect x="276" y="0" width="122" height="26" rx="6" fill="#0B0F14" stroke="#23303C"/>
+        <text x="290" y="17" fill="#8B9AA8">VLESS + Reality</text>
+
+        <rect x="408" y="0" width="104" height="26" rx="6" fill="#0B0F14" stroke="#23303C"/>
+        <text x="421" y="17" fill="#8B9AA8">Shadowsocks</text>
+
+        <rect x="522" y="0" width="174" height="26" rx="6" fill="#0B0F14" stroke="#23303C"/>
+        <text x="536" y="17" fill="#8B9AA8">Chaining (VPS → Proton)</text>
+      </g>
+    </g>
+
+    <!-- Setting 3: DoH server -->
+    <g transform="translate(0, 352)">
+      <rect width="896" height="92" rx="14" fill="#141B22" stroke="#23303C" stroke-width="1.5"/>
+      <g transform="translate(26, 32)" stroke="#4CC6D8" stroke-width="2" fill="none">
+        <circle cx="14" cy="14" r="12"/>
+        <ellipse cx="14" cy="14" rx="5.5" ry="12"/>
+        <line x1="2" y1="14" x2="26" y2="14"/>
+      </g>
+      <text x="80" y="42" font-size="20" font-weight="600" fill="#F2F6FA">DoH server</text>
+      <text x="80" y="67" font-size="14" fill="#8B9AA8">DNS over HTTPS z bootstrapem po IP (Quad9 / Mullvad / Cloudflare)</text>
+      <text x="870" y="52" text-anchor="end" font-size="17" font-weight="600" fill="#F2F6FA">Quad9  ›</text>
+    </g>
+
+    <!-- Setting 4: Split Tunneling -->
+    <g transform="translate(0, 460)">
+      <rect width="896" height="92" rx="14" fill="#141B22" stroke="#23303C" stroke-width="1.5"/>
+      <path d="M28,33 L52,33 L43,45 L43,58 L37,55 L37,45 Z" fill="none" stroke="#4CC6D8" stroke-width="2" stroke-linejoin="round"/>
+      <text x="80" y="42" font-size="20" font-weight="600" fill="#F2F6FA">Split Tunneling</text>
+      <text x="80" y="67" font-size="14" fill="#8B9AA8">Wybierz aplikacje z pominięciem tunelu VPN (np. Netflix, YouTube)</text>
+      <text x="870" y="52" text-anchor="end" font-size="16" font-weight="500" fill="#F2F6FA">Pominięte: 2  ›</text>
+    </g>
+
+    <!-- Setting 5: Blokada IPv6 -->
+    <g transform="translate(0, 568)">
+      <rect width="896" height="86" rx="14" fill="#141B22" stroke="#23303C" stroke-width="1.5"/>
+      <g transform="translate(28, 28)" stroke="#4CC6D8" stroke-width="2" fill="none" stroke-linejoin="round">
+        <rect x="4" y="13" width="18" height="14" rx="3"/>
+        <path d="M8,13 V9 A5,5 0 0,1 18,9 V13"/>
+      </g>
+      <text x="80" y="40" font-size="19" font-weight="600" fill="#F2F6FA">Blokada IPv6  •  MTU 1280</text>
+      <text x="80" y="64" font-size="14" fill="#8B9AA8">Odrzuca wycieki IPv6 przy profilach IPv4 i optymalizuje MTU pod DPI</text>
+      <rect x="814" y="28" width="56" height="30" rx="15" fill="#59A8AD"/>
+      <circle cx="855" cy="43" r="12" fill="#FFFFFF"/>
+    </g>
+  </g>
+</svg>

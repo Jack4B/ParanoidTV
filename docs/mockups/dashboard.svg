@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B0F14"/>
+      <stop offset="100%" stop-color="#10171F"/>
+    </linearGradient>
+    <linearGradient id="cta" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#59A8AD"/>
+      <stop offset="100%" stop-color="#4CC6D8"/>
+    </linearGradient>
+    <filter id="glow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="0" stdDeviation="8" flood-color="#4CC6D8" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1280" height="720" fill="url(#bg)"/>
+
+  <!-- Top Bar: Brand Logo -->
+  <g transform="translate(64, 42)">
+    <path d="M22,2 L40,10 L40,25 C40,36 32,43 22,46 C12,43 4,36 4,25 L4,10 Z" fill="none" stroke="#4CC6D8" stroke-width="3.2" stroke-linejoin="round"/>
+    <path d="M17,34 L17,15 L25,15 C30,15 30,25 25,25 L17,25" fill="none" stroke="#4CC6D8" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="58" y="33" font-size="30" font-weight="700" fill="#F2F6FA">Paranoid<tspan fill="#4CC6D8" font-weight="600">TV</tspan></text>
+  </g>
+
+  <!-- Active Profile Pill -->
+  <g transform="translate(970, 38)">
+    <rect width="246" height="56" rx="28" fill="#141B22" stroke="#23303C" stroke-width="1.5"/>
+    <circle cx="32" cy="28" r="18" fill="#1A232D" stroke="#23303C" stroke-width="1"/>
+    <circle cx="32" cy="24" r="5" fill="#4CC6D8"/>
+    <path d="M23,36 C24,31 40,31 41,36" fill="none" stroke="#4CC6D8" stroke-width="2.2" stroke-linecap="round"/>
+    <text x="62" y="25" font-size="16" font-weight="600" fill="#F2F6FA">Proton PL #1</text>
+    <text x="62" y="43" font-size="12" fill="#8B9AA8">Profil</text>
+    <path d="M214,25 L220,31 L226,25" fill="none" stroke="#8B9AA8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Hero Section -->
+  <g transform="translate(64, 175)">
+    <text x="0" y="54" font-size="64" font-weight="800" fill="#F2F6FA" letter-spacing="1.5">POŁĄCZ</text>
+    <text x="0" y="92" font-size="21" fill="#8B9AA8">Profil: Proton PL #1  •  Maskowanie: AmneziaWG  •  Kill Switch: Wł.</text>
+
+    <!-- Focused CTA Button -->
+    <g transform="translate(0, 122)" filter="url(#glow)">
+      <rect width="310" height="74" rx="16" fill="url(#cta)" stroke="#FFFFFF" stroke-width="3"/>
+      <path d="M98,27 A12,12 0 1,0 112,27" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+      <line x1="105" y1="20" x2="105" y2="33" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+      <text x="132" y="45" font-size="24" font-weight="700" fill="#FFFFFF" letter-spacing="1">POŁĄCZ</text>
+    </g>
+  </g>
+
+  <!-- 4 Metric Cards -->
+  <g transform="translate(64, 444)">
+    <!-- Card 1: ADRES IP -->
+    <g transform="translate(0, 0)">
+      <rect width="272" height="128" rx="16" fill="#141B22" stroke="#23303C" stroke-width="1.5"/>
+      <g transform="translate(22, 46)" stroke="#8B9AA8" stroke-width="2.2" fill="none" stroke-linecap="round">
+        <path d="M2,12 C8,5 22,5 28,12"/>
+        <path d="M6,18 C10,13 20,13 24,18"/>
+        <circle cx="15" cy="24" r="2" fill="#8B9AA8" stroke="none"/>
+      </g>
+      <text x="68" y="38" font-size="12" font-weight="600" fill="#8B9AA8" letter-spacing="1">ADRES IP</text>
+      <text x="68" y="72" font-size="25" font-weight="700" fill="#F2F6FA">10.2.0.2</text>
+      <text x="68" y="99" font-size="13" fill="#8B9AA8">Twoje IP w sieci ParanoidTV</text>
+    </g>
+
+    <!-- Card 2: KRAJ -->
+    <g transform="translate(293, 0)">
+      <rect width="272" height="128" rx="16" fill="#141B22" stroke="#23303C" stroke-width="1.5"/>
+      <g transform="translate(22, 46)" stroke="#8B9AA8" stroke-width="2" fill="none">
+        <circle cx="15" cy="15" r="13"/>
+        <ellipse cx="15" cy="15" rx="6" ry="13"/>
+        <line x1="2" y1="15" x2="28" y2="15"/>
+      </g>
+      <text x="68" y="38" font-size="12" font-weight="600" fill="#8B9AA8" letter-spacing="1">KRAJ</text>
+      <text x="68" y="72" font-size="25" font-weight="700" fill="#F2F6FA">Polska</text>
+      <text x="68" y="99" font-size="13" fill="#8B9AA8">AmneziaWG • Proton VPN</text>
+    </g>
+
+    <!-- Card 3: DOH -->
+    <g transform="translate(586, 0)">
+      <rect width="272" height="128" rx="16" fill="#141B22" stroke="#23303C" stroke-width="1.5"/>
+      <g transform="translate(24, 46)" stroke="#8B9AA8" stroke-width="2" fill="none" stroke-linejoin="round">
+        <rect x="4" y="13" width="20" height="15" rx="3"/>
+        <path d="M8,13 V9 A6,6 0 0,1 20,9 V13"/>
+      </g>
+      <text x="68" y="38" font-size="12" font-weight="600" fill="#8B9AA8" letter-spacing="1">DOH</text>
+      <text x="68" y="72" font-size="25" font-weight="700" fill="#F2F6FA">Włączone</text>
+      <text x="68" y="99" font-size="13" fill="#8B9AA8">Quad9 • 9.9.9.9</text>
+    </g>
+
+    <!-- Card 4: PING -->
+    <g transform="translate(879, 0)">
+      <rect width="273" height="128" rx="16" fill="#141B22" stroke="#23303C" stroke-width="1.5"/>
+      <g transform="translate(22, 48)" stroke="#8B9AA8" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="0,14 7,14 11,4 17,24 21,14 28,14"/>
+      </g>
+      <text x="68" y="38" font-size="12" font-weight="600" fill="#8B9AA8" letter-spacing="1">PING</text>
+      <text x="68" y="72" font-size="25" font-weight="700" fill="#F2F6FA">32 ms</text>
+      <text x="68" y="99" font-size="13" fill="#8B9AA8">Bardzo dobry</text>
+      <circle cx="246" cy="94" r="6" fill="#4ADE80"/>
+    </g>
+  </g>
+
+  <!-- Bottom Navigation Bar -->
+  <line x1="64" y1="628" x2="1216" y2="628" stroke="#23303C" stroke-width="1"/>
+  <g transform="translate(64, 646)">
+    <!-- Active Tab: Start -->
+    <rect x="0" y="0" width="118" height="42" rx="10" fill="#141B22" stroke="#4CC6D8" stroke-opacity="0.45" stroke-width="1"/>
+    <path d="M20,22 L29,14 L38,22 M23,20 V29 H35 V20" fill="none" stroke="#4CC6D8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="48" y="26" font-size="16" font-weight="600" fill="#4CC6D8">Start</text>
+
+    <!-- Profile -->
+    <g transform="translate(148, 12)" stroke="#8B9AA8" stroke-width="1.8" fill="none">
+      <rect x="0" y="1" width="18" height="16" rx="3"/>
+      <line x1="4" y1="7" x2="14" y2="7"/>
+      <line x1="4" y1="12" x2="11" y2="12"/>
+    </g>
+    <text x="176" y="26" font-size="16" fill="#8B9AA8">Profile</text>
+
+    <!-- Ustawienia -->
+    <g transform="translate(268, 12)" stroke="#8B9AA8" stroke-width="1.8" fill="none">
+      <circle cx="9" cy="9" r="3.5"/>
+      <circle cx="9" cy="9" r="7.5" stroke-dasharray="3 2.5"/>
+    </g>
+    <text x="296" y="26" font-size="16" fill="#8B9AA8">Ustawienia</text>
+
+    <!-- Logi -->
+    <g transform="translate(418, 12)" stroke="#8B9AA8" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="0" y="1" width="20" height="16" rx="3"/>
+      <polyline points="5,6 9,9 5,12"/>
+      <line x1="11" y1="12" x2="15" y2="12"/>
+    </g>
+    <text x="448" y="26" font-size="16" fill="#8B9AA8">Logi (RAM)</text>
+
+    <!-- Android TV badge -->
+    <g transform="translate(1038, 10)">
+      <rect x="0" y="0" width="24" height="17" rx="3" fill="none" stroke="#8B9AA8" stroke-width="1.8"/>
+      <line x1="7" y1="21" x2="17" y2="21" stroke="#8B9AA8" stroke-width="1.8" stroke-linecap="round"/>
+      <text x="34" y="15" font-size="15" font-weight="500" fill="#8B9AA8">Android TV</text>
+    </g>
+  </g>
+</svg>

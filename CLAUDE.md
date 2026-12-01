@@ -44,6 +44,7 @@
 - [x] **Etap 4:** Nowy UI Jetpack Compose for TV zgodny z makietami (Dashboard z przyciskiem POŁĄCZ/ROZŁĄCZ i 4 kafelkami metryk, Profile z listą i importem QR/plik, Ustawienia z lewym sidebar i wyborem trybu maskowania Anti-DPI, Split Tunneling, Import QR 60 s, Logi RAM).
 - [x] **Etap 5:** Testy jednostkowe (14/14 zaliczonych: `WireGuardParserTest`, `VpsUriParserTest`, `ParanoidConfigBuilderTest`, `MemoryLogStoreAndPrivacyTest`) + weryfikacja kompilacji lokalnej (`assembleDebug`) oraz pełnego CI na GitHub Actions (`Jack4B/ParanoidTV`, run `#46707899353` — 100% zielony!).
 - [x] **Etap 6:** Repozytorium GitHub `https://github.com/Jack4B/ParanoidTV` + automatyczny pipeline `.github/workflows/ci.yml` budujący natywny `libbox.aar` (`arm64-v8a` + `armeabi-v7a`, z `with_wireguard` i `wireproxy-awg`), pełny natywny `debug` APK (67,93 MB) i `release` APK (46,39 MB) oraz cache'ujący `libbox.aar`.
+- [x] **Etap 7:** Wektorowe makiety UI `1280×720` (`docs/mockups/{dashboard,profiles,settings,qr-import}.svg`) osadzone w rozbudowanym `README.md` (z odznakami CI, galerią 4 ekranów, tabelą trybów Anti-DPI, diagramem architektury Mermaid oraz instrukcją pobrania APK / instalacji na Leelbox L1).
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -63,4 +64,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 1 grudnia 2026 (Etapy 0–6 ukończone, repo Jack4B/ParanoidTV i GitHub Actions CI zielone — natywne APK gotowe)*
+*Ostatnia aktualizacja: 1 grudnia 2026 (Etapy 0–7 ukończone — repo Jack4B/ParanoidTV, zielony CI oraz makiety SVG w README.md gotowe)*
