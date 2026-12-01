@@ -44,7 +44,7 @@ class ParanoidApplication : Application() {
                     workingPath = baseDir.path
                     tempPath = tempDir.path
                     fixAndroidStack = false
-                    logMaxLines = MemoryLogStore.MAX_LINES
+                    logMaxLines = MemoryLogStore.MAX_LINES.toLong()
                     debug = BuildConfig.DEBUG
                     crashLogPath = ""
                 }

@@ -5,7 +5,7 @@ public class SetupOptions {
     private String workingPath = "";
     private String tempPath = "";
     private boolean fixAndroidStack;
-    private int logMaxLines;
+    private long logMaxLines;
     private boolean debug;
     private String crashLogPath = "";
 
@@ -17,8 +17,8 @@ public class SetupOptions {
     public void setTempPath(String tempPath) { this.tempPath = tempPath; }
     public boolean getFixAndroidStack() { return fixAndroidStack; }
     public void setFixAndroidStack(boolean fixAndroidStack) { this.fixAndroidStack = fixAndroidStack; }
-    public int getLogMaxLines() { return logMaxLines; }
-    public void setLogMaxLines(int logMaxLines) { this.logMaxLines = logMaxLines; }
+    public long getLogMaxLines() { return logMaxLines; }
+    public void setLogMaxLines(long logMaxLines) { this.logMaxLines = logMaxLines; }
     public boolean getDebug() { return debug; }
     public void setDebug(boolean debug) { this.debug = debug; }
     public String getCrashLogPath() { return crashLogPath; }
