@@ -101,7 +101,14 @@ object SecureStorage {
             )
         } catch (e: Exception) {
             MemoryLogStore.warn("Keystore niedostępny, odtwarzam zaszyfrowany magazyn: ${e.javaClass.simpleName}")
-            context.deleteSharedPreferences(PREFS_NAME)
+            runCatching { context.deleteSharedPreferences(PREFS_NAME) }
+            runCatching {
+                val ks = java.security.KeyStore.getInstance("AndroidKeyStore")
+                ks.load(null)
+                if (ks.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
+                    ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+                }
+            }
             val masterKey = MasterKey.Builder(context)
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                 .build()

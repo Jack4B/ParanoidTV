@@ -68,14 +68,16 @@ class ParanoidConfigBuilderTest {
         // Zero disk cache_file
         assertFalse(root.has("experimental"))
 
-        // DNS: Quad9 DoH through tunnel + IP bootstrap direct
+        // DNS: Quad9 DoH through tunnel + IP bootstrap direct with TLS SNI
         val dns = root.getJSONObject("dns")
         assertEquals("ipv4_only", dns.getString("strategy"))
         val servers = dns.getJSONArray("servers")
         assertEquals("https", servers.getJSONObject(0).getString("type"))
         assertEquals("9.9.9.9", servers.getJSONObject(0).getString("server"))
+        assertEquals("dns.quad9.net", servers.getJSONObject(0).getJSONObject("tls").getString("server_name"))
         assertEquals("select", servers.getJSONObject(0).getString("detour"))
         assertEquals("9.9.9.9", servers.getJSONObject(1).getString("server"))
+        assertEquals("dns.quad9.net", servers.getJSONObject(1).getJSONObject("tls").getString("server_name"))
 
         // Route: hijack-dns + IPv6 reject
         val rules = root.getJSONObject("route").getJSONArray("rules")
@@ -83,14 +85,16 @@ class ParanoidConfigBuilderTest {
         assertTrue(ruleStrings.any { it.contains("\"hijack-dns\"") })
         assertTrue(ruleStrings.any { it.contains("\"ip_version\":6") && it.contains("\"reject\"") })
 
-        // Outbound: native wireguard with MTU 1280
-        val outbounds = root.getJSONArray("outbounds")
-        val wg = (0 until outbounds.length())
-            .map { outbounds.getJSONObject(it) }
+        // Endpoint: native sing-box 1.11+ wireguard endpoint with MTU 1280
+        val endpoints = root.getJSONArray("endpoints")
+        val wg = (0 until endpoints.length())
+            .map { endpoints.getJSONObject(it) }
             .first { it.getString("type") == "wireguard" }
-        assertEquals("185.159.157.10", wg.getString("server"))
-        assertEquals(51820, wg.getInt("server_port"))
+        assertEquals("wg-direct", wg.getString("tag"))
         assertEquals(1280, wg.getInt("mtu"))
+        val peer = wg.getJSONArray("peers").getJSONObject(0)
+        assertEquals("185.159.157.10", peer.getString("address"))
+        assertEquals(51820, peer.getInt("port"))
     }
 
     @Test
@@ -167,10 +171,15 @@ class ParanoidConfigBuilderTest {
             ),
         ).getOrThrow()
 
-        val outbounds = JSONObject(chained.singboxJson).getJSONArray("outbounds")
-        val list = (0 until outbounds.length()).map { outbounds.getJSONObject(it) }
-        val vpsHop = list.first { it.getString("tag") == "vps-hop" }
-        val protonExit = list.first { it.getString("tag") == "proton-exit" }
+        val root = JSONObject(chained.singboxJson)
+        val outbounds = root.getJSONArray("outbounds")
+        val vpsHop = (0 until outbounds.length())
+            .map { outbounds.getJSONObject(it) }
+            .first { it.getString("tag") == "vps-hop" }
+        val endpoints = root.getJSONArray("endpoints")
+        val protonExit = (0 until endpoints.length())
+            .map { endpoints.getJSONObject(it) }
+            .first { it.getString("tag") == "proton-exit" }
 
         assertEquals("vless", vpsHop.getString("type"))
         assertEquals("wireguard", protonExit.getString("type"))

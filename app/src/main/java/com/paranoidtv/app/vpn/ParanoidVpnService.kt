@@ -82,7 +82,7 @@ class ParanoidVpnService :
     }
 
     override fun onDestroy() {
-        runCatching { closeCoreLocked() }
+        runCatching { closeCoreSync() }
         runCatching { closeTunLocked() }
         serviceScope.cancel()
         super.onDestroy()
@@ -258,6 +258,12 @@ class ParanoidVpnService :
             closeCoreLocked()
             DefaultNetworkMonitor.start()
 
+            // Start CommandServer BEFORE WgBridge so libbox registers our PlatformInterface
+            // (VpnService.protect) before wireproxy-awg opens its outer UDP socket.
+            val server = CommandServer(this, this)
+            server.start()
+            commandServer = server
+
             // Start AmneziaWG local bridge when AmneziaWG mode is selected
             if (generated.wgBridgeJson != null) {
                 val securedSidecar = BridgeAuth.applyToWgSidecar(
@@ -270,10 +276,6 @@ class ParanoidVpnService :
             }
 
             val securedSingbox = BridgeAuth.applyToSingbox(generated.singboxJson)
-            val server = CommandServer(this, this)
-            server.start()
-            commandServer = server
-
             server.startOrReloadService(securedSingbox, buildOverrideOptions())
 
             SecureStorage.startedByUser = true
@@ -454,11 +456,15 @@ class ParanoidVpnService :
         ).also { it.connect() }
     }
 
-    private fun closeCoreLocked() {
+    private suspend fun closeCoreLocked() {
+        closeCoreSync()
+        runCatching { DefaultNetworkMonitor.stop() }
+    }
+
+    private fun closeCoreSync() {
         commandClient?.disconnect()
         commandClient = null
         runCatching { DefaultNetworkMonitor.setListener(null) }
-        serviceScope.launch { runCatching { DefaultNetworkMonitor.stop() } }
         commandServer?.let { srv ->
             runCatching { srv.closeService() }
             runCatching { srv.close() }

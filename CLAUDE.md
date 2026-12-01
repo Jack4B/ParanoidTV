@@ -45,6 +45,7 @@
 - [x] **Etap 5:** Testy jednostkowe (14/14 zaliczonych: `WireGuardParserTest`, `VpsUriParserTest`, `ParanoidConfigBuilderTest`, `MemoryLogStoreAndPrivacyTest`) + weryfikacja kompilacji lokalnej (`assembleDebug`) oraz pełnego CI na GitHub Actions (`Jack4B/ParanoidTV`, run `#46707899353` — 100% zielony!).
 - [x] **Etap 6:** Repozytorium GitHub `https://github.com/Jack4B/ParanoidTV` + automatyczny pipeline `.github/workflows/ci.yml` budujący natywny `libbox.aar` (`arm64-v8a` + `armeabi-v7a`, z `with_wireguard` i `wireproxy-awg`), pełny natywny `debug` APK (67,93 MB) i `release` APK (46,39 MB) oraz cache'ujący `libbox.aar`.
 - [x] **Etap 7:** Wektorowe makiety UI `1280×720` (`docs/mockups/{dashboard,profiles,settings,qr-import}.svg`) osadzone w rozbudowanym `README.md` (z odznakami CI, galerią 4 ekranów, tabelą trybów Anti-DPI, diagramem architektury Mermaid oraz instrukcją pobrania APK / instalacji na Leelbox L1).
+- [x] **Etap 8:** Audyt kodu przed testami na Android TV i wydanie **`v0.1.0`** na GitHub Releases — migracja natywnego WireGuard na schemat `endpoints[]` (`sing-box` 1.13/1.14), jawny TLS SNI dla DoH (Quad9/Mullvad/Cloudflare), kolejność startu `CommandServer` przed `WgBridge`, naprawa wyścigu w `DefaultNetworkMonitor`, przekierowanie logów `wireproxy-awg` do RAM (`MemoryLogStore`), odporne odtwarzanie `AndroidKeyStore`, jawne reguły R8 dla modeli oraz automatyczny release pipeline dla tagów `v*`.
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -64,4 +65,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 1 grudnia 2026 (Etapy 0–7 ukończone — repo Jack4B/ParanoidTV, zielony CI oraz makiety SVG w README.md gotowe)*
+*Ostatnia aktualizacja: 1 grudnia 2026 (Etapy 0–8 ukończone — audyt kodu zaliczony, wydanie `v0.1.0` opublikowane na GitHub Releases)*

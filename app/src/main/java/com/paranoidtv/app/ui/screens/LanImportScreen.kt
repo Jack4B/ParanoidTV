@@ -74,10 +74,11 @@ fun LanImportScreen(
     val context = LocalContext.current
     var importedMessage by remember { mutableStateOf<String?>(null) }
 
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val server = remember {
         LanImportServer { raw, filename ->
             val result = ConfigImporter.importRaw(raw, filename)
-            result.onSuccess { msg -> importedMessage = msg }
+            result.onSuccess { msg -> mainHandler.post { importedMessage = msg } }
             result
         }
     }

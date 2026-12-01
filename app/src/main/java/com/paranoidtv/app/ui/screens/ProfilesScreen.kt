@@ -406,6 +406,13 @@ fun ProfilesScreen(
                 ParanoidFocusableCard(
                     onClick = {
                         SecureStorage.deleteProfile(profile.id)
+                        if (isActive) {
+                            if (SecureStorage.current.activeProfile == null && !SecureStorage.current.maskingMode.requiresVps) {
+                                ParanoidVpnService.stop(context)
+                            } else {
+                                ParanoidVpnService.reloadIfRunning(context)
+                            }
+                        }
                         actionTarget = null
                     },
                     modifier = Modifier

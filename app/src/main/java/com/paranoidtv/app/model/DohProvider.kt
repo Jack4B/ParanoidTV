@@ -13,6 +13,7 @@ enum class DohProvider(
     val host: String,
     val path: String,
     val bootstrapIp: String,
+    val tlsServerName: String,
     val description: String,
 ) {
     QUAD9(
@@ -21,6 +22,7 @@ enum class DohProvider(
         host = "9.9.9.9",
         path = "/dns-query",
         bootstrapIp = "9.9.9.9",
+        tlsServerName = "dns.quad9.net",
         description = "Szwajcaria • bez logów • blokada domen złośliwych",
     ),
     MULLVAD(
@@ -29,6 +31,7 @@ enum class DohProvider(
         host = "194.242.2.2",
         path = "/dns-query",
         bootstrapIp = "194.242.2.2",
+        tlsServerName = "dns.mullvad.net",
         description = "Szwecja • zero logów • maksymalna prywatność",
     ),
     CLOUDFLARE(
@@ -37,6 +40,7 @@ enum class DohProvider(
         host = "1.1.1.1",
         path = "/dns-query",
         bootstrapIp = "1.1.1.1",
+        tlsServerName = "cloudflare-dns.com",
         description = "Globalny anycast • bardzo niskie opóźnienia",
     );
 

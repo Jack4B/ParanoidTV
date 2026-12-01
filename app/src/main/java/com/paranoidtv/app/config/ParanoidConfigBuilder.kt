@@ -65,6 +65,7 @@ object ParanoidConfigBuilder {
         }
 
         val proxyOutbounds = mutableListOf<JSONObject>()
+        val wireguardEndpoints = mutableListOf<JSONObject>()
         var wgBridgeJson: String? = null
         val activeTag: String
 
@@ -72,7 +73,15 @@ object ParanoidConfigBuilder {
             MaskingMode.OFF -> {
                 val p = profile!!
                 activeTag = "wg-direct"
-                proxyOutbounds.add(buildNativeWireGuardOutbound(p, activeTag, effectiveMtu, detour = null, blockIpv6 = options.blockIpv6))
+                wireguardEndpoints.add(
+                    buildNativeWireGuardEndpoint(
+                        profile = p,
+                        tag = activeTag,
+                        mtu = effectiveMtu,
+                        detour = null,
+                        blockIpv6 = options.blockIpv6,
+                    ),
+                )
             }
 
             MaskingMode.AMNEZIA_WG -> {
@@ -96,6 +105,7 @@ object ParanoidConfigBuilder {
                         put("version", "5")
                         put("udp_over_tcp", JSONObject().put("enabled", true).put("version", 2))
                         put("bind_interface", "lo")
+                        put("domain_strategy", "ipv4_only")
                     },
                 )
             }
@@ -121,7 +131,15 @@ object ParanoidConfigBuilder {
                 val vpsTag = "vps-hop"
                 activeTag = "proton-exit"
                 proxyOutbounds.add(buildVpsOutbound(vps, vpsTag))
-                proxyOutbounds.add(buildNativeWireGuardOutbound(p, activeTag, effectiveMtu, detour = vpsTag, blockIpv6 = options.blockIpv6))
+                wireguardEndpoints.add(
+                    buildNativeWireGuardEndpoint(
+                        profile = p,
+                        tag = activeTag,
+                        mtu = effectiveMtu,
+                        detour = vpsTag,
+                        blockIpv6 = options.blockIpv6,
+                    ),
+                )
             }
         }
 
@@ -136,6 +154,9 @@ object ParanoidConfigBuilder {
                 },
             )
             put("dns", buildDns(options.dohProvider, dropIpv6))
+            if (wireguardEndpoints.isNotEmpty()) {
+                put("endpoints", JSONArray().apply { wireguardEndpoints.forEach { put(it) } })
+            }
             put("inbounds", buildInbounds(effectiveMtu))
             put("outbounds", buildOutbounds(proxyOutbounds, activeTag))
             put("route", buildRoute(options.bypassLan, dropIpv6))
@@ -151,7 +172,11 @@ object ParanoidConfigBuilder {
         )
     }
 
-    private fun buildNativeWireGuardOutbound(
+    /**
+     * Natywny endpoint WireGuard zgodny ze schematem sing-box 1.11+ (`endpoints[]`,
+     * `option.WireGuardEndpointOptions`). Obsługuje również `detour` (tryb Chaining).
+     */
+    private fun buildNativeWireGuardEndpoint(
         profile: WireGuardProfile,
         tag: String,
         mtu: Int,
@@ -160,18 +185,37 @@ object ParanoidConfigBuilder {
     ): JSONObject = JSONObject().apply {
         put("type", "wireguard")
         put("tag", tag)
-        put("server", profile.endpointHost)
-        put("server_port", profile.endpointPort)
-        put("local_address", JSONArray().apply {
+        put("mtu", mtu)
+        put("address", JSONArray().apply {
             put(profile.ipv4Cidr())
             if (!blockIpv6) {
                 profile.ipv6Cidr()?.let { put(it) }
             }
         })
         put("private_key", profile.privateKey)
-        put("peer_public_key", profile.publicKey)
-        profile.presharedKey?.let { put("pre_shared_key", it) }
-        put("mtu", mtu)
+        put(
+            "peers",
+            JSONArray().put(
+                JSONObject().apply {
+                    put("address", profile.endpointHost)
+                    put("port", profile.endpointPort)
+                    put("public_key", profile.publicKey)
+                    profile.presharedKey?.let { put("pre_shared_key", it) }
+                    put(
+                        "allowed_ips",
+                        JSONArray().apply {
+                            val filtered = if (blockIpv6) {
+                                profile.allowedIps.filterNot { it.contains(":") }
+                            } else {
+                                profile.allowedIps
+                            }
+                            (filtered.ifEmpty { listOf("0.0.0.0/0") }).forEach { put(it) }
+                        },
+                    )
+                    put("persistent_keepalive_interval", profile.persistentKeepalive ?: 25)
+                },
+            ),
+        )
         if (detour != null) {
             put("detour", detour)
         }
@@ -286,38 +330,34 @@ object ParanoidConfigBuilder {
     }
 
     private fun buildDns(dohProvider: DohProvider, dropIpv6: Boolean): JSONObject = JSONObject().apply {
+        val tlsObj = {
+            JSONObject().apply {
+                put("enabled", true)
+                put("server_name", dohProvider.tlsServerName)
+            }
+        }
         put(
             "servers",
             JSONArray().apply {
-                // Wszystkie zapytania DNS aplikacji idą szyfrowanym DoH przez tunel VPN
+                // Wszystkie zapytania DNS aplikacji idą szyfrowanym DoH (po IP + TLS SNI) przez tunel VPN
                 put(
                     JSONObject().apply {
                         put("type", "https")
                         put("tag", "dns-remote")
                         put("server", dohProvider.host)
                         put("path", dohProvider.path)
+                        put("tls", tlsObj())
                         put("detour", "select")
                     },
                 )
-                // Bootstrap DNS po bezpośrednim IP (IP-SAN DoH) poza tunelem — brak pętli DNS
+                // Bootstrap DNS po bezpośrednim IP + TLS SNI poza tunelem — brak pętli DNS i brak UDP 53
                 put(
                     JSONObject().apply {
                         put("type", "https")
                         put("tag", "dns-direct")
                         put("server", dohProvider.bootstrapIp)
-                        put("path", "/dns-query")
-                    },
-                )
-            },
-        )
-        put(
-            "rules",
-            JSONArray().apply {
-                // Nazwy domenowe samego serwera VPN/VPS rozwiązuj przez bootstrap po IP
-                put(
-                    JSONObject().apply {
-                        put("outbound", "any")
-                        put("server", "dns-direct")
+                        put("path", dohProvider.path)
+                        put("tls", tlsObj())
                     },
                 )
             },

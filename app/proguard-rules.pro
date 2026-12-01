@@ -12,6 +12,9 @@
 -dontwarn io.nekohasekai.libbox.**
 -dontwarn go.**
 
+# Keep Kotlinx Serialization models persisted in EncryptedSharedPreferences
+-keep,includedescriptorclasses class com.paranoidtv.app.model.** { *; }
+
 # Compile-only annotations referenced by Google Tink (androidx.security:security-crypto)
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**

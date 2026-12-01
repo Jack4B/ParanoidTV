@@ -11,6 +11,7 @@ plugins {
 }
 
 fun getProps(propName: String): String {
+    System.getenv(propName)?.takeIf { it.isNotBlank() }?.let { return it }
     val propsFile = rootProject.file("local.properties")
     if (propsFile.exists()) {
         val props = Properties()
@@ -83,8 +84,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            if (getProps("KEYSTORE_FILE").isNotEmpty()) {
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (getProps("KEYSTORE_FILE").isNotEmpty()) {
+                signingConfigs.getByName("release")
+            } else {
+                // Fallback to Android debug signing so CI & local release APKs install directly on Android TV
+                signingConfigs.getByName("debug")
             }
             vcsInfo.include = false
         }
