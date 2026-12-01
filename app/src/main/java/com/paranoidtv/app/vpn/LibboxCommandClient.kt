@@ -82,27 +82,24 @@ class LibboxCommandClient(
             if (message == null) return
             val groups = mutableListOf<OutboundGroup>()
             while (message.hasNext()) groups.add(message.next())
-            val selector = groups.firstOrNull { it.type == "selector" } ?: return
             val urltest = groups.firstOrNull { it.type == "urltest" }
-            val activeTag = if (selector.selected == "auto" && urltest != null) {
-                urltest.selected
-            } else {
-                selector.selected
-            }
+            val selector = groups.firstOrNull { it.type == "selector" }
             var foundDelay: Int? = null
             for (group in listOfNotNull(urltest, selector)) {
                 val items = group.items
                 while (items.hasNext()) {
                     val item = items.next()
                     val delayMs = item.urlTestDelay.toInt()
-                    if (item.tag == activeTag && delayMs > 0) {
+                    if (delayMs > 0) {
                         foundDelay = delayMs
                         break
                     }
                 }
                 if (foundDelay != null) break
             }
-            onDelay(foundDelay)
+            if (foundDelay != null) {
+                onDelay(foundDelay)
+            }
         }
     }
 

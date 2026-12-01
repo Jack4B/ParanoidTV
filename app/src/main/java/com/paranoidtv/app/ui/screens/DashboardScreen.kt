@@ -67,6 +67,7 @@ fun DashboardScreen(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onReleaseKillSwitch: () -> Unit,
+    onMeasurePing: () -> Unit,
     onNavigate: (String) -> Unit,
 ) {
     val settings by SecureStorage.state.collectAsState()
@@ -383,9 +384,11 @@ fun DashboardScreen(
                 icon = Icons.Default.MonitorHeart,
                 label = "PING",
                 value = pingValue,
-                caption = pingCaption,
+                caption = if (tunnel.status == TunnelStatus.STARTED) "$pingCaption • OK = odśwież" else pingCaption,
                 statusDotColor = pingDotColor,
-                onClick = { onNavigate(Routes.SETTINGS) },
+                onClick = {
+                    if (tunnel.status == TunnelStatus.STARTED) onMeasurePing() else onNavigate(Routes.LOGS)
+                },
             )
         }
 

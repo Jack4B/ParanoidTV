@@ -111,4 +111,11 @@ class WireGuardParserTest {
         """.trimIndent()
         assertTrue(WireGuardParser.parse(noEndpoint).isFailure)
     }
+
+    @Test
+    fun infersCountryAfterWgPrefix() {
+        assertEquals("Niemcy", WireGuardParser.inferCountry("wg-DE-539", emptyList()))
+        assertEquals("Polska", WireGuardParser.inferCountry("polska-PL-267", emptyList()))
+        assertEquals("Szwajcaria", WireGuardParser.inferCountry("wg-CH-04", emptyList()))
+    }
 }

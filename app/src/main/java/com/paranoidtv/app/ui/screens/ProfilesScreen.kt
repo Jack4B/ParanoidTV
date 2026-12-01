@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -93,7 +95,7 @@ fun ProfilesScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ParanoidPalette.BgCanvas)
-            .padding(horizontal = 48.dp, vertical = 28.dp),
+            .padding(horizontal = 42.dp, vertical = 22.dp),
     ) {
         // ── Top Bar ──────────────────────────────────────────────────────────
         Row(
@@ -102,24 +104,32 @@ fun ProfilesScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             ParanoidBrandLogo(showTagline = true)
-            AndroidTvBadge()
-        }
-
-        if (!importBanner.isNullOrBlank()) {
-            Spacer(Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(ParanoidPalette.SurfaceCard)
-                    .border(1.dp, ParanoidPalette.AccentCyan.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text(importBanner, color = ParanoidPalette.AccentCyan, fontSize = 14.sp)
+                if (!importBanner.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ParanoidPalette.SurfaceCard)
+                            .border(1.dp, ParanoidPalette.AccentCyan.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = importBanner,
+                            color = ParanoidPalette.AccentCyan,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                AndroidTvBadge()
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(18.dp))
 
         // ── Main Two-Column Content ──────────────────────────────────────────
         Row(
@@ -267,23 +277,24 @@ fun ProfilesScreen(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.Top,
             ) {
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Dodaj nowy profil",
                     color = ParanoidPalette.TextPrimary,
-                    fontSize = 28.sp,
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Zaimportuj konfigurację .conf (Proton / WireGuard / AmneziaWG), aby połączyć się z wybranym profilem.",
+                    text = "Zaimportuj plik .conf (Proton / WireGuard / AmneziaWG) lub link VPS.",
                     color = ParanoidPalette.TextSecondary,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(16.dp))
 
                 ImportOptionCard(
                     modifier = Modifier
@@ -291,15 +302,15 @@ fun ProfilesScreen(
                         .focusRequester(qrButtonFocus),
                     icon = Icons.Default.QrCode2,
                     title = "Importuj przez QR",
-                    subtitle = "Skanuj kod QR z telefonu (lokalny serwer HTTP 60 s)",
+                    subtitle = "Skanuj kod QR z telefonu (serwer LAN 60 s)",
                     onClick = onImportQr,
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 ImportOptionCard(
                     modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Default.Description,
                     title = "Importuj z pliku",
-                    subtitle = "Wybierz plik .conf z pamięci wewnętrznej lub USB",
+                    subtitle = "Wybierz plik .conf z pamięci TV lub USB",
                     onClick = onImportFile,
                 )
             }
@@ -462,12 +473,12 @@ private fun ImportOptionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 22.dp),
+                .padding(horizontal = 18.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(46.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(ParanoidPalette.BgCanvas)
                     .border(1.dp, ParanoidPalette.BorderSubtle, RoundedCornerShape(12.dp)),
@@ -477,22 +488,26 @@ private fun ImportOptionCard(
                     imageVector = icon,
                     contentDescription = null,
                     tint = ParanoidPalette.AccentCyan,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
-            Spacer(Modifier.width(18.dp))
+            Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     color = ParanoidPalette.TextPrimary,
-                    fontSize = 20.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     color = ParanoidPalette.TextSecondary,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

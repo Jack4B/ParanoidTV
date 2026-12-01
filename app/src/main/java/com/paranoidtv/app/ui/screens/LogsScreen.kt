@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
@@ -84,24 +85,32 @@ fun LogsScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(horizontal = 42.dp, vertical = 28.dp),
+                .padding(horizontal = 32.dp, vertical = 22.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column {
-                    Text("Logi sesji", color = ParanoidPalette.TextPrimary, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Logi sesji",
+                        color = ParanoidPalette.TextPrimary,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Default.Memory, contentDescription = null, tint = ParanoidPalette.AccentCyan, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Memory, contentDescription = null, tint = ParanoidPalette.AccentCyan, modifier = Modifier.size(15.dp))
                         Text(
-                            text = "Tylko RAM (max ${MemoryLogStore.MAX_LINES} linii) • Zero zapisu na dysk • Redakcja kluczy",
+                            text = "Tylko RAM (max ${MemoryLogStore.MAX_LINES}) • Zero dysku • Redakcja kluczy",
                             color = ParanoidPalette.TextSecondary,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -124,7 +133,12 @@ fun LogsScreen(
                                 tint = ParanoidPalette.AccentCyan,
                                 modifier = Modifier.size(18.dp),
                             )
-                            Text(if (pausedSnapshot == null) "Wstrzymaj" else "Wznów", fontSize = 14.sp)
+                            Text(
+                                text = if (pausedSnapshot == null) "Wstrzymaj" else "Wznów",
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
 
@@ -141,7 +155,12 @@ fun LogsScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = ParanoidPalette.StatusDanger, modifier = Modifier.size(18.dp))
-                            Text("Wyczyść", fontSize = 14.sp)
+                            Text(
+                                text = "Wyczyść",
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }

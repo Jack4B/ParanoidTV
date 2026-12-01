@@ -53,6 +53,7 @@ fun ParanoidNavigation(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onReleaseKillSwitch: () -> Unit,
+    onMeasurePing: () -> Unit,
     onPickConfigFile: () -> Unit,
     importBanner: String?,
     onClearImportBanner: () -> Unit,
@@ -67,6 +68,7 @@ fun ParanoidNavigation(
                 onConnect = onConnect,
                 onDisconnect = onDisconnect,
                 onReleaseKillSwitch = onReleaseKillSwitch,
+                onMeasurePing = onMeasurePing,
                 onNavigate = { route -> navController.navigateTopLevel(route) },
             )
         }

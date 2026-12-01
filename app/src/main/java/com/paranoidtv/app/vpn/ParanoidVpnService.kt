@@ -31,6 +31,7 @@ import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -38,6 +39,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 
 class ParanoidVpnService :
     VpnService(),
@@ -55,6 +58,9 @@ class ParanoidVpnService :
 
     @Volatile
     private var commandClient: LibboxCommandClient? = null
+
+    @Volatile
+    private var pingMonitorJob: Job? = null
 
     @Volatile
     private var stopping = false
@@ -301,11 +307,8 @@ class ParanoidVpnService :
             }
             MemoryLogStore.info("Tunel ParanoidTV aktywny (${generated.activeMode.title})")
 
-            // Trigger initial URLTest for Dashboard ping metric
-            serviceScope.launch {
-                delay(1500)
-                triggerUrlTest()
-            }
+            // Periodic + immediate latency probe through the active VPN tunnel
+            startPingMonitor()
         } catch (t: Throwable) {
             MemoryLogStore.error("Start tunelu nie powiódł się: ${t.message ?: t.javaClass.simpleName}")
             closeCoreLocked()
@@ -354,10 +357,14 @@ class ParanoidVpnService :
                 it.copy(
                     activeProfileName = profile?.name ?: settings.vpsConfig?.label,
                     activeMode = generated.activeMode,
+                    activeEndpoint = profile?.endpointDisplay ?: settings.vpsConfig?.endpointDisplay,
+                    tunIp = profile?.ipv4Address() ?: "172.19.0.1",
+                    pingMs = null,
                     errorMessage = null,
                 )
             }
             MemoryLogStore.info("Konfiguracja przeładowana (${generated.activeMode.shortLabel})")
+            startPingMonitor()
         } catch (t: Throwable) {
             MemoryLogStore.error("Błąd przeładowania: ${t.message}")
             failStart(t.message ?: "Błąd przeładowania konfiguracji", settings.killSwitchEnabled)
@@ -447,8 +454,25 @@ class ParanoidVpnService :
         }
     }
 
+    private fun startPingMonitor() {
+        pingMonitorJob?.cancel()
+        pingMonitorJob = serviceScope.launch {
+            delay(1500)
+            triggerUrlTest()
+            if (TunnelStateHolder.current.pingMs == null && TunnelStateHolder.current.status == TunnelStatus.STARTED) {
+                delay(3000)
+                triggerUrlTest()
+            }
+            while (TunnelStateHolder.current.status == TunnelStatus.STARTED) {
+                delay(45_000)
+                triggerUrlTest()
+            }
+        }
+    }
+
     private fun triggerUrlTest() {
         if (TunnelStateHolder.current.status != TunnelStatus.STARTED) return
+        // 1. Trigger libbox urltest group check
         runCatching {
             val c = Libbox.newStandaloneCommandClient()
             try {
@@ -457,6 +481,29 @@ class ParanoidVpnService :
                 c.disconnect()
             }
         }
+        // 2. Direct IPv4 TCP RTT probe through the active VPN TUN (reliable fallback & instant refresh)
+        val probeMs = measureTunnelTcpRttMs()
+        if (probeMs != null && TunnelStateHolder.current.status == TunnelStatus.STARTED) {
+            TunnelStateHolder.update { it.copy(pingMs = probeMs) }
+        }
+    }
+
+    private fun measureTunnelTcpRttMs(): Int? {
+        val targets = listOf(
+            "1.1.1.1" to 443,
+            "9.9.9.9" to 443,
+        )
+        for ((host, port) in targets) {
+            val rtt = runCatching {
+                val startNs = System.nanoTime()
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(host, port), 3500)
+                }
+                ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
+            }.getOrNull()
+            if (rtt != null) return rtt
+        }
+        return null
     }
 
     private fun startTelemetryClient() {
@@ -477,6 +524,8 @@ class ParanoidVpnService :
     }
 
     private fun closeCoreSync() {
+        pingMonitorJob?.cancel()
+        pingMonitorJob = null
         commandClient?.disconnect()
         commandClient = null
         runCatching { DefaultNetworkMonitor.setListener(null) }

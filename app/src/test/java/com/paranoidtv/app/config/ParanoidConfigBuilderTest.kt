@@ -134,6 +134,29 @@ class ParanoidConfigBuilderTest {
     }
 
     @Test
+    fun amneziaWgForcesIpv4OnlyEvenWhenProfileContainsIpv6Address() {
+        val dualStackProton = sampleProfile.copy(
+            addresses = listOf("10.2.0.2/32", "2a07:b944::2:2/128"),
+        )
+        val gen = ParanoidConfigBuilder.build(
+            profile = dualStackProton,
+            options = ParanoidConfigBuilder.Options(
+                maskingMode = MaskingMode.AMNEZIA_WG,
+                blockIpv6 = false,
+            ),
+        ).getOrThrow()
+
+        val root = JSONObject(gen.singboxJson)
+        assertEquals("ipv4_only", root.getJSONObject("dns").getString("strategy"))
+        val tunAddrs = root.getJSONArray("inbounds").getJSONObject(0).getJSONArray("address")
+        assertEquals(1, tunAddrs.length())
+        assertEquals(ParanoidConfigBuilder.TUN_IPV4, tunAddrs.getString(0))
+        val rules = root.getJSONObject("route").getJSONArray("rules")
+        val ruleStrings = (0 until rules.length()).map { rules.getJSONObject(it).toString() }
+        assertTrue(ruleStrings.any { it.contains("\"ip_version\":6") && it.contains("\"reject\"") })
+    }
+
+    @Test
     fun buildsVlessRealityAndHysteria2Modes() {
         val reality = ParanoidConfigBuilder.build(
             profile = null,

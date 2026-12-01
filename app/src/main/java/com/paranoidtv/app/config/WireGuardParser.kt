@@ -253,8 +253,8 @@ object WireGuardParser {
 
     internal fun inferCountry(name: String, comments: List<String>): String {
         val haystack = (listOf(name) + comments).joinToString(" ")
-        // Match ISO-2 codes like "PL-FREE#1", "wg-CH-04", "Proton PL #1", "DE#12"
-        val codeMatch = Regex("""(?i)(?:^|[\s\-_#(])([A-Z]{2})(?:[\s\-_#)\d]|$)""").findAll(haystack)
+        // Match ISO-2 codes like "PL-FREE#1", "wg-DE-539", "polska-PL-267", "Proton CH #1"
+        val codeMatch = Regex("""(?i)(?<![A-Za-z])([A-Z]{2})(?![A-Za-z])""").findAll(haystack)
         for (m in codeMatch) {
             val code = m.groupValues[1].uppercase()
             COUNTRY_NAMES[code]?.let { return it }

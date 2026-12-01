@@ -143,7 +143,9 @@ object ParanoidConfigBuilder {
             }
         }
 
-        val dropIpv6 = options.blockIpv6 && (profile == null || !profile.supportsIpv6())
+        // Always enforce IPv6 drop when user enabled Blokada IPv6, and always in AmneziaWG mode
+        // (wireproxy-awg netstack uses IPv4-only interface address; sending IPv6 causes immediate EOF).
+        val dropIpv6 = options.blockIpv6 || mode == MaskingMode.AMNEZIA_WG
         val config = JSONObject().apply {
             // RAM-only logging: never writes log files to disk.
             put(
@@ -157,7 +159,7 @@ object ParanoidConfigBuilder {
             if (wireguardEndpoints.isNotEmpty()) {
                 put("endpoints", JSONArray().apply { wireguardEndpoints.forEach { put(it) } })
             }
-            put("inbounds", buildInbounds(effectiveMtu))
+            put("inbounds", buildInbounds(effectiveMtu, dropIpv6))
             put("outbounds", buildOutbounds(proxyOutbounds, activeTag))
             put("route", buildRoute(options.bypassLan, dropIpv6))
         }
@@ -368,7 +370,7 @@ object ParanoidConfigBuilder {
         }
     }
 
-    private fun buildInbounds(mtu: Int): JSONArray = JSONArray().put(
+    private fun buildInbounds(mtu: Int, dropIpv6: Boolean): JSONArray = JSONArray().put(
         JSONObject().apply {
             put("type", "tun")
             put("tag", "tun-in")
@@ -376,7 +378,9 @@ object ParanoidConfigBuilder {
                 "address",
                 JSONArray().apply {
                     put(TUN_IPV4)
-                    put(TUN_IPV6)
+                    if (!dropIpv6) {
+                        put(TUN_IPV6)
+                    }
                 },
             )
             put("mtu", mtu)
