@@ -11,3 +11,7 @@
 -keep class go.** { *; }
 -dontwarn io.nekohasekai.libbox.**
 -dontwarn go.**
+
+# Compile-only annotations referenced by Google Tink (androidx.security:security-crypto)
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
