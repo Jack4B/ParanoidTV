@@ -472,16 +472,7 @@ class ParanoidVpnService :
 
     private fun triggerUrlTest() {
         if (TunnelStateHolder.current.status != TunnelStatus.STARTED) return
-        // 1. Trigger libbox urltest group check
-        runCatching {
-            val c = Libbox.newStandaloneCommandClient()
-            try {
-                c.urlTest("auto")
-            } finally {
-                c.disconnect()
-            }
-        }
-        // 2. Direct IPv4 TCP RTT probe through the active VPN TUN (reliable fallback & instant refresh)
+        // Direct IPv4 TCP RTT probe through the active VPN TUN (fast, reliable, zero urltest overhead)
         val probeMs = measureTunnelTcpRttMs()
         if (probeMs != null && TunnelStateHolder.current.status == TunnelStatus.STARTED) {
             TunnelStateHolder.update { it.copy(pingMs = probeMs) }

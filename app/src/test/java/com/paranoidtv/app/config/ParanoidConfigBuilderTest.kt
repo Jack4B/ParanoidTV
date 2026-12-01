@@ -148,8 +148,9 @@ class ParanoidConfigBuilderTest {
 
         val root = JSONObject(gen.singboxJson)
         assertEquals("ipv4_only", root.getJSONObject("dns").getString("strategy"))
+        assertTrue(root.getJSONObject("dns").getBoolean("optimistic"))
         val tunAddrs = root.getJSONArray("inbounds").getJSONObject(0).getJSONArray("address")
-        assertEquals(1, tunAddrs.length())
+        assertEquals(2, tunAddrs.length())
         assertEquals(ParanoidConfigBuilder.TUN_IPV4, tunAddrs.getString(0))
         val rules = root.getJSONObject("route").getJSONArray("rules")
         val ruleStrings = (0 until rules.length()).map { rules.getJSONObject(it).toString() }

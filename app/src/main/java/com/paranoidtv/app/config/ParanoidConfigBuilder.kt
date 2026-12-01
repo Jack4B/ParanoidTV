@@ -364,23 +364,35 @@ object ParanoidConfigBuilder {
                 )
             },
         )
+        put(
+            "rules",
+            JSONArray().put(
+                JSONObject().apply {
+                    put("action", "reject")
+                    put("query_type", JSONArray().put("HTTPS").put("SVCB"))
+                },
+            ),
+        )
         put("final", "dns-remote")
+        // In-memory DNS cache only (zero disk writes): keeps HLS/M3U segment switches instant.
+        put("cache_capacity", 2048)
+        put("optimistic", true)
         if (dropIpv6) {
             put("strategy", "ipv4_only")
         }
     }
 
-    private fun buildInbounds(mtu: Int, dropIpv6: Boolean): JSONArray = JSONArray().put(
+    private fun buildInbounds(mtu: Int, @Suppress("UNUSED_PARAMETER") dropIpv6: Boolean): JSONArray = JSONArray().put(
         JSONObject().apply {
             put("type", "tun")
             put("tag", "tun-in")
+            // Always bind TUN_IPV4 + TUN_IPV6 so Android TUN can immediately RST rejected IPv6
+            // traffic cleanly (via route rule ip_version:6 -> reject) without Happy Eyeballs stalls.
             put(
                 "address",
                 JSONArray().apply {
                     put(TUN_IPV4)
-                    if (!dropIpv6) {
-                        put(TUN_IPV6)
-                    }
+                    put(TUN_IPV6)
                 },
             )
             put("mtu", mtu)
@@ -391,23 +403,13 @@ object ParanoidConfigBuilder {
     )
 
     private fun buildOutbounds(proxyOutbounds: List<JSONObject>, activeTag: String): JSONArray = JSONArray().apply {
-        // Group "auto" + "select" exposes live ping (urlTestDelay) via libbox CommandClient
-        put(
-            JSONObject().apply {
-                put("type", "urltest")
-                put("tag", "auto")
-                put("outbounds", JSONArray().put(activeTag))
-                put("url", "https://cp.cloudflare.com/generate_204")
-                put("interval", "3m")
-                put("tolerance", 50)
-            },
-        )
+        // Direct selector -> activeTag (no urltest proxy layer on the hot streaming path for M3U/IPTV)
         put(
             JSONObject().apply {
                 put("type", "selector")
                 put("tag", "select")
-                put("outbounds", JSONArray().put("auto").put(activeTag))
-                put("default", "auto")
+                put("outbounds", JSONArray().put(activeTag))
+                put("default", activeTag)
             },
         )
         proxyOutbounds.forEach { put(it) }
@@ -423,7 +425,12 @@ object ParanoidConfigBuilder {
         put(
             "rules",
             JSONArray().apply {
-                put(JSONObject().put("action", "sniff"))
+                put(
+                    JSONObject().apply {
+                        put("action", "sniff")
+                        put("timeout", "300ms")
+                    },
+                )
                 // DNS Leak Protection: przechwyć wszystkie zapytania na porcie 53 do wewnętrznego DoH
                 put(
                     JSONObject().apply {
@@ -432,7 +439,7 @@ object ParanoidConfigBuilder {
                     },
                 )
                 if (dropIpv6) {
-                    // Blokuj ruch IPv6 wewnątrz TUN, gdy profil nie obsługuje IPv6
+                    // Natychmiast odrzuć ruch IPv6 przed outboundem (brak błędów missing IPv6 / EOF)
                     put(
                         JSONObject().apply {
                             put("ip_version", 6)

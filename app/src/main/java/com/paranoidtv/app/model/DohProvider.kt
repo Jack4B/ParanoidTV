@@ -16,14 +16,14 @@ enum class DohProvider(
     val tlsServerName: String,
     val description: String,
 ) {
-    QUAD9(
-        id = "quad9",
-        displayName = "Quad9",
-        host = "9.9.9.9",
+    CLOUDFLARE(
+        id = "cloudflare",
+        displayName = "Cloudflare",
+        host = "1.1.1.1",
         path = "/dns-query",
-        bootstrapIp = "9.9.9.9",
-        tlsServerName = "dns.quad9.net",
-        description = "Szwajcaria • bez logów • blokada domen złośliwych",
+        bootstrapIp = "1.1.1.1",
+        tlsServerName = "cloudflare-dns.com",
+        description = "Bez filtrowania domen (zalecany pod M3U/IPTV) • najniższy ping",
     ),
     MULLVAD(
         id = "mullvad",
@@ -32,22 +32,22 @@ enum class DohProvider(
         path = "/dns-query",
         bootstrapIp = "194.242.2.2",
         tlsServerName = "dns.mullvad.net",
-        description = "Szwecja • zero logów • maksymalna prywatność",
+        description = "Szwecja • zero logów • bez filtrowania M3U/IPTV",
     ),
-    CLOUDFLARE(
-        id = "cloudflare",
-        displayName = "Cloudflare",
-        host = "1.1.1.1",
+    QUAD9(
+        id = "quad9",
+        displayName = "Quad9",
+        host = "9.9.9.9",
         path = "/dns-query",
-        bootstrapIp = "1.1.1.1",
-        tlsServerName = "cloudflare-dns.com",
-        description = "Globalny anycast • bardzo niskie opóźnienia",
+        bootstrapIp = "9.9.9.9",
+        tlsServerName = "dns.quad9.net",
+        description = "Szwajcaria • filtruje malware (może blokować część list M3U)",
     );
 
     val dohUrl: String get() = "https://$host$path"
 
     companion object {
         fun fromId(id: String?): DohProvider =
-            entries.firstOrNull { it.id == id } ?: QUAD9
+            entries.firstOrNull { it.id == id } ?: CLOUDFLARE
     }
 }
