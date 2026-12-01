@@ -27,7 +27,9 @@ export PATH="$(go env GOPATH)/bin:${PATH}"
 gomobile init
 
 cd "${WORK_DIR}/sing-box-xhttp"
-echo "[ParanoidTV] Building libbox.aar (tags: ${TAGS})..."
+CORE_VERSION="$(git describe --tags --always 2>/dev/null || echo paranoidtv)"
+LDFLAGS="-X github.com/sagernet/sing-box/constant.Version=${CORE_VERSION} -X runtime.godebugDefault=multipathtcp=0,tlssha1=1,tlsunsafeekm=1 -checklinkname=0 -s -w -buildid="
+echo "[ParanoidTV] Building libbox.aar (version: ${CORE_VERSION}, tags: ${TAGS})..."
 gomobile bind \
     -v \
     -o libbox.aar \
@@ -37,7 +39,7 @@ gomobile bind \
     -libname=box \
     -trimpath \
     -buildvcs=false \
-    -ldflags="-s -w -buildid=" \
+    -ldflags="${LDFLAGS}" \
     -tags "${TAGS}" \
     ./experimental/libbox
 
