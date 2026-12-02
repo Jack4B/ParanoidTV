@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VpnKey
@@ -40,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import com.paranoidtv.app.BuildConfig
 import com.paranoidtv.app.model.DohProvider
 import com.paranoidtv.app.model.MaskingMode
 import com.paranoidtv.app.storage.SecureStorage
@@ -63,8 +66,11 @@ import com.paranoidtv.app.ui.components.ParanoidFocusableCard
 import com.paranoidtv.app.ui.components.ParanoidToggleSwitch
 import com.paranoidtv.app.ui.components.TvSidebarNav
 import com.paranoidtv.app.ui.theme.ParanoidPalette
+import com.paranoidtv.app.update.AppUpdater
 import com.paranoidtv.app.vpn.ParanoidVpnService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val MTU_PRESETS = listOf(1280, 1320, 1380, 1420)
 
@@ -87,6 +93,12 @@ fun SettingsScreen(
     var showDohDialog by remember { mutableStateOf(false) }
     var showMtuDialog by remember { mutableStateOf(false) }
     var showVpsDialog by remember { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+    var updateRelease by remember { mutableStateOf<AppUpdater.ReleaseInfo?>(null) }
+    var updateSubtitle by remember { mutableStateOf("v${BuildConfig.VERSION_NAME} • Sprawdź ręcznie (pobiera i instaluje z pilota)") }
+    var updateLabel by remember { mutableStateOf("Sprawdź") }
+    var updateBusy by remember { mutableStateOf(false) }
 
     val firstSettingFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -240,6 +252,69 @@ fun SettingsScreen(
                             context.startActivity(
                                 Intent(AndroidSettings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                             )
+                        }
+                    },
+                )
+
+                // 11. In-app APK update from GitHub Releases (100% D-Pad remote, zero telemetry)
+                SettingsActionRow(
+                    icon = Icons.Default.SystemUpdate,
+                    title = "Aktualizacja aplikacji (v${BuildConfig.VERSION_NAME})",
+                    subtitle = updateSubtitle,
+                    valueLabel = updateLabel,
+                    onClick = {
+                        if (updateBusy) return@SettingsActionRow
+                        val available = updateRelease?.takeIf { it.isNewer }
+                        if (available != null) {
+                            updateBusy = true
+                            updateLabel = "0%"
+                            updateSubtitle = "Pobieranie ${available.tag} na boxa…"
+                            scope.launch {
+                                val res = AppUpdater.downloadAndInstall(context, available) { pct ->
+                                    scope.launch(Dispatchers.Main) {
+                                        updateLabel = "$pct%"
+                                        updateSubtitle = "Pobieranie ${available.tag}… $pct%"
+                                    }
+                                }
+                                updateBusy = false
+                                when (res) {
+                                    AppUpdater.InstallResult.Launched -> {
+                                        updateLabel = "Zainstaluj"
+                                        updateSubtitle = "Uruchomiono instalator ${available.tag} — potwierdź pilotem"
+                                    }
+
+                                    AppUpdater.InstallResult.PermissionRequired -> {
+                                        updateLabel = "Zainstaluj"
+                                        updateSubtitle = "Włącz zgodę „Nieznane aplikacje” dla ParanoidTV i kliknij ponownie"
+                                    }
+
+                                    is AppUpdater.InstallResult.Failed -> {
+                                        updateLabel = "Ponów"
+                                        updateSubtitle = res.reason
+                                    }
+                                }
+                            }
+                            return@SettingsActionRow
+                        }
+
+                        updateBusy = true
+                        updateLabel = "…"
+                        updateSubtitle = "Sprawdzam najnowsze wydanie na GitHubie…"
+                        scope.launch {
+                            val latest = AppUpdater.checkLatest()
+                            updateBusy = false
+                            if (latest == null) {
+                                updateLabel = "Ponów"
+                                updateSubtitle = "Brak połączenia z GitHub (spróbuj ponownie)"
+                            } else if (latest.isNewer) {
+                                updateRelease = latest
+                                updateLabel = "Zainstaluj"
+                                updateSubtitle = "Dostępna nowa wersja ${latest.tag} — naciśnij OK, aby pobrać i zainstalować"
+                            } else {
+                                updateRelease = latest
+                                updateLabel = "Aktualna"
+                                updateSubtitle = "Masz najnowszą wersję (${latest.tag})"
+                            }
                         }
                     },
                 )

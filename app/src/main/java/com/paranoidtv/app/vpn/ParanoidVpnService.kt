@@ -39,8 +39,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Socket
 
 class ParanoidVpnService :
     VpnService(),
@@ -219,9 +217,6 @@ class ParanoidVpnService :
                 runCatching { builder.addDisallowedApplication(pkg) }
             }
         }
-
-        // Follow system default non-VPN networks automatically (never bind a stale or VPN network).
-        runCatching { builder.setUnderlyingNetworks(null) }
 
         val established = builder.establish()
             ?: error("Nie udało się utworzyć interfejsu TUN (brak uprawnienia lub konflikt VPN)")
@@ -519,7 +514,6 @@ class ParanoidVpnService :
         pingMonitorJob = null
         commandClient?.disconnect()
         commandClient = null
-        runCatching { DefaultNetworkMonitor.setUnderlyingNetworkCallback(null) }
         runCatching { DefaultNetworkMonitor.setListener(null) }
         commandServer?.let { srv ->
             runCatching { srv.closeService() }

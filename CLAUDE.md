@@ -61,10 +61,11 @@
   - Naprawiono regresję streamingu z `v0.4.0`: zastąpiono ręczne `setUnderlyingNetworks(arrayOf(net))` bezpiecznym `setUnderlyingNetworks(null)` (wyeliminowano wiązanie przestarzałego lub VPN-owego `tun0`), usunięto `addDisallowedApplication(packageName)` (przywrócono realny pomiar ping/diagnostyki przez tunel) oraz odfiltrowano `TRANSPORT_VPN` w `DefaultNetworkMonitor`.
   - Wdrożono 1:1 zaakceptowane makiety **Precision Obsidian** (`MobileComponents`, `MobileDashboardScreen`, `MobileProfilesScreen`, `MobileSettingsScreen`): żywa 3-węzłowa ścieżka Chaining (`Telefon → Oracle VPS → Kraj`), pełnoszerokościowy przycisk zasilania, 4-kolumnowa matryca diod LED, pływający dolny dock oraz subtelna górna aura statusu.
   - Dodano automatyczną **deduplikację profili** w `SecureStorage` (aktualizacja w miejscu po `publicKey` / `endpoint` / nazwie bazowej + automatyczne czyszczenie historycznych duplikatów `2× Polska` przy starcie).
-- [x] **Etap 18 (`v0.5.1`–`v0.5.2` — realne sondy 1× RTT i IPv6 + katalog 75+ państw + animowany puls + ręczny updater):**
+- [x] **Etap 18 (`v0.5.1`–`v0.5.3` — realne sondy 1× RTT i IPv6 + katalog 75+ państw + utwardzony monitor sieci):**
   - Naprawiono fałszywy alarm testu IPv6 (pełne zapytanie HTTPS IPv6 zamiast gołego `Socket.connect()`) oraz zastąpiono pomiar ping `2× RTT + TLS` dokładnym pojedynczym pomiarem **1× RTT** na już otwartym połączeniu HTTP keep-alive przez pełny tunel (`1.1.1.1:80`).
   - Rozszerzono `CountryCatalog` o 22 kolejne państwa Proton VPN (m.in. `AD` → `🇦🇩 Andora`, `LI`, `MC`, `SM`, `TH`, `VN` — łącznie 75+ państw) oraz dopracowano etykiety `YouTube` / `TLS1.3` w ścieżce Chaining.
   - Dodano płynną animację impulsu światła przesuwającego się wzdłuż aktywnej 3-węzłowej ścieżki Chaining w `MobileRouteTraceBar` oraz ręczny, 1-klikowy przycisk **Sprawdź aktualizacje** w `Opcjach` (zero telemetrii).
+  - Utwardzono `DefaultNetworkMonitor` i `ParanoidVpnService` (`v0.5.3`): odfiltrowywanie wyłącznie potwierdzonego `TRANSPORT_VPN` (bez gubienia przejściowych callbacków Wi-Fi/5G przy `null` capabilities), usunięcie zbędnego `setUnderlyingNetworks(null)`, precyzyjne progi `1× RTT` w teście działania oraz wspólny, ręczny **in-app APK updater** (`AppUpdater` + `FileProvider`) działający w 100% z pilota na Android TV (`-tv.apk`) i na telefonie (`-mobile.apk`).
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -84,4 +85,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–18 ukończone — dokładny ping 1× RTT przez tunel, 75+ państw z flagami w tym Andora, wydanie `v0.5.2`)*
+*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–18 ukończone — dokładny ping 1× RTT, 75+ państw z flagami w tym Andora, utwardzony monitor sieci, wydanie `v0.5.3`)*

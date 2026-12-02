@@ -13,27 +13,22 @@ object DefaultNetworkMonitor {
     @Volatile
     private var listener: InterfaceUpdateListener? = null
 
-    @Volatile
-    private var underlyingNetworkCallback: ((Network?) -> Unit)? = null
-
-    private fun isPhysicalNetwork(network: Network?): Boolean {
+    private fun isVpnNetwork(network: Network?): Boolean {
         if (network == null) return false
         val caps = ParanoidApplication.connectivity.getNetworkCapabilities(network) ?: return false
-        return !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }
 
     suspend fun start() {
         DefaultNetworkListener.start(this) { network ->
-            if (network == null || isPhysicalNetwork(network)) {
+            if (!isVpnNetwork(network)) {
                 defaultNetwork = network
-                underlyingNetworkCallback?.invoke(network)
                 checkDefaultInterfaceUpdate(network)
             }
         }
         val active = ParanoidApplication.connectivity.activeNetwork
-        if (isPhysicalNetwork(active)) {
+        if (active != null && !isVpnNetwork(active)) {
             defaultNetwork = active
-            underlyingNetworkCallback?.invoke(active)
         }
     }
 
@@ -42,10 +37,6 @@ object DefaultNetworkMonitor {
     }
 
     suspend fun require(): Network = defaultNetwork ?: DefaultNetworkListener.get()
-
-    fun setUnderlyingNetworkCallback(callback: ((Network?) -> Unit)?) {
-        this.underlyingNetworkCallback = callback
-    }
 
     fun setListener(listener: InterfaceUpdateListener?) {
         this.listener = listener

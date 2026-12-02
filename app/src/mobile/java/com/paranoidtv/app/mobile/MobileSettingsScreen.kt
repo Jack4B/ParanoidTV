@@ -64,14 +64,11 @@ import com.paranoidtv.app.BuildConfig
 import com.paranoidtv.app.model.DohProvider
 import com.paranoidtv.app.model.MaskingMode
 import com.paranoidtv.app.storage.SecureStorage
+import com.paranoidtv.app.update.AppUpdater
 import com.paranoidtv.app.vpn.BatteryOptimizationHelper
 import com.paranoidtv.app.vpn.ParanoidVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
 private val MOBILE_MTU_PRESETS = listOf(1280, 1320, 1380, 1420)
 
@@ -98,11 +95,11 @@ fun MobileSettingsScreen(
 
     val isXiaomi = remember { BatteryOptimizationHelper.isXiaomiOrHyperOs() }
     val scope = rememberCoroutineScope()
+    var updateRelease by remember { mutableStateOf<AppUpdater.ReleaseInfo?>(null) }
     var updateStatus by remember { mutableStateOf("v${BuildConfig.VERSION_NAME} • sprawdź ręcznie (zero telemetrii)") }
     var updateBadge by remember { mutableStateOf("Sprawdź") }
     var updateDotColor by remember { mutableStateOf(MobilePalette.TextMuted) }
-    var updateDownloadUrl by remember { mutableStateOf<String?>(null) }
-    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateBusy by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -439,7 +436,7 @@ fun MobileSettingsScreen(
             }
         }
 
-        // ── Section 6: Manual Privacy-First Update Check (GitHub Releases) ───
+        // ── Section 6: Manual Privacy-First In-App Update (GitHub Releases) ──
         SectionLabel("WERSJA I AKTUALIZACJE")
 
         MobileTechCard {
@@ -447,42 +444,76 @@ fun MobileSettingsScreen(
                 icon = Icons.Rounded.SystemUpdate,
                 title = "ParanoidVPN v${BuildConfig.VERSION_NAME}",
                 subtitle = updateStatus,
-                valueText = if (checkingUpdate) "…" else updateBadge,
+                valueText = updateBadge,
                 statusDotColor = updateDotColor,
                 onClick = {
-                    val directUrl = updateDownloadUrl
-                    if (directUrl != null) {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(directUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
+                    if (updateBusy) return@MobileActionItem
+                    val available = updateRelease?.takeIf { it.isNewer }
+                    if (available != null) {
+                        if (available.apkUrl == null) {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(available.htmlUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                            return@MobileActionItem
+                        }
+                        updateBusy = true
+                        updateBadge = "0%"
+                        updateDotColor = MobilePalette.Amber
+                        updateStatus = "Pobieranie ${available.tag}…"
+                        scope.launch {
+                            val res = AppUpdater.downloadAndInstall(context, available) { pct ->
+                                scope.launch(Dispatchers.Main) {
+                                    updateBadge = "$pct%"
+                                    updateStatus = "Pobieranie ${available.tag}… $pct%"
+                                }
+                            }
+                            updateBusy = false
+                            when (res) {
+                                AppUpdater.InstallResult.Launched -> {
+                                    updateBadge = "Instaluj"
+                                    updateDotColor = MobilePalette.EmeraldSoft
+                                    updateStatus = "Uruchomiono instalator ${available.tag}"
+                                }
+
+                                AppUpdater.InstallResult.PermissionRequired -> {
+                                    updateBadge = "Zezwól"
+                                    updateDotColor = MobilePalette.Amber
+                                    updateStatus = "Zezwól na instalację z ParanoidVPN i dotknij ponownie"
+                                }
+
+                                is AppUpdater.InstallResult.Failed -> {
+                                    updateBadge = "Ponów"
+                                    updateDotColor = MobilePalette.Danger
+                                    updateStatus = res.reason
+                                }
+                            }
                         }
                         return@MobileActionItem
                     }
-                    if (checkingUpdate) return@MobileActionItem
-                    checkingUpdate = true
+
+                    updateBusy = true
+                    updateBadge = "…"
                     updateStatus = "Sprawdzam najnowsze wydanie w GitHub Releases…"
                     updateDotColor = MobilePalette.Amber
                     scope.launch {
-                        val res = checkLatestGitHubRelease()
-                        checkingUpdate = false
-                        if (res == null) {
+                        val latest = AppUpdater.checkLatest()
+                        updateBusy = false
+                        if (latest == null) {
                             updateStatus = "Nie udało się połączyć z GitHub (spróbuj ponownie)"
                             updateBadge = "Ponów"
                             updateDotColor = MobilePalette.Danger
+                        } else if (latest.isNewer) {
+                            updateRelease = latest
+                            updateStatus = "Dostępna podpisana wersja ${latest.tag} — dotknij, aby pobrać i zainstalować"
+                            updateBadge = "Instaluj"
+                            updateDotColor = MobilePalette.EmeraldSoft
                         } else {
-                            val (latestTag, apkUrl) = res
-                            val latestClean = latestTag.removePrefix("v")
-                            if (latestClean != BuildConfig.VERSION_NAME && isNewerSemver(latestClean, BuildConfig.VERSION_NAME)) {
-                                updateStatus = "Dostępna nowa podpisana wersja $latestTag — dotknij, aby pobrać"
-                                updateBadge = "Pobierz"
-                                updateDotColor = MobilePalette.EmeraldSoft
-                                updateDownloadUrl = apkUrl
-                            } else {
-                                updateStatus = "Masz najnowszą wersję ($latestTag)"
-                                updateBadge = "Aktualna"
-                                updateDotColor = MobilePalette.Emerald
-                            }
+                            updateRelease = latest
+                            updateStatus = "Masz najnowszą wersję (${latest.tag})"
+                            updateBadge = "Aktualna"
+                            updateDotColor = MobilePalette.Emerald
                         }
                     }
                 },
@@ -491,52 +522,6 @@ fun MobileSettingsScreen(
 
         Spacer(Modifier.height(4.dp))
     }
-}
-
-private suspend fun checkLatestGitHubRelease(): Pair<String, String>? = withContext(Dispatchers.IO) {
-    runCatching {
-        val conn = (URL("https://api.github.com/repos/Jack4B/ParanoidTV/releases/latest").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 5_000
-            readTimeout = 5_000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "ParanoidVPN-Updater/1")
-        }
-        try {
-            if (conn.responseCode !in 200..299) return@runCatching null
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val json = JSONObject(body)
-            val tag = json.optString("tag_name").takeIf { it.isNotBlank() } ?: return@runCatching null
-            val fallbackUrl = json.optString("html_url").ifBlank { "https://github.com/Jack4B/ParanoidTV/releases/latest" }
-            var mobileApkUrl = fallbackUrl
-            val assets = json.optJSONArray("assets")
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val a = assets.optJSONObject(i) ?: continue
-                    val name = a.optString("name")
-                    if (name.endsWith("-mobile.apk")) {
-                        mobileApkUrl = a.optString("browser_download_url").ifBlank { fallbackUrl }
-                        break
-                    }
-                }
-            }
-            tag to mobileApkUrl
-        } finally {
-            conn.disconnect()
-        }
-    }.getOrNull()
-}
-
-private fun isNewerSemver(candidate: String, current: String): Boolean {
-    val a = candidate.split('.').map { it.toIntOrNull() ?: 0 }
-    val b = current.split('.').map { it.toIntOrNull() ?: 0 }
-    val n = maxOf(a.size, b.size)
-    for (i in 0 until n) {
-        val av = a.getOrElse(i) { 0 }
-        val bv = b.getOrElse(i) { 0 }
-        if (av != bv) return av > bv
-    }
-    return false
 }
 
 @Composable

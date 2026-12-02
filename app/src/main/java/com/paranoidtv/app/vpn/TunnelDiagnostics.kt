@@ -80,17 +80,17 @@ object TunnelDiagnostics {
             )
         }
 
-        // 2. Prawdziwe opóźnienie end-to-end (pełny TLS handshake przez cały tunel, nie lokalny SYN TUN!)
+        // 2. Prawdziwe opóźnienie 1× RTT przez cały tunel (HTTP/1.1 keep-alive — bez narzutu TLS)
         val pingMs = if (isRunning) measureEndToEndTlsRttMs() else null
         if (pingMs != null && isRunning) {
             TunnelStateHolder.update { it.copy(pingMs = pingMs) }
         }
         items += when {
             !isRunning -> CheckItem("Opóźnienie (Ping)", "Wymaga aktywnego tunelu", CheckStatus.WARN)
-            pingMs == null -> CheckItem("Opóźnienie (Ping)", "Przekroczono limit czasu (brak przejścia TLS)", CheckStatus.FAIL)
-            pingMs < 90 -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — bardzo dobre (end-to-end)", CheckStatus.PASS)
-            pingMs < 180 -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — dobre (end-to-end)", CheckStatus.PASS)
-            else -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — podwyższone", CheckStatus.WARN)
+            pingMs == null -> CheckItem("Opóźnienie (Ping)", "Przekroczono limit czasu (brak przejścia przez tunel)", CheckStatus.FAIL)
+            pingMs < 65 -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — bardzo dobre (1× RTT)", CheckStatus.PASS)
+            pingMs < 130 -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — dobre (1× RTT)", CheckStatus.PASS)
+            else -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — podwyższone (zmień kraj serwera)", CheckStatus.WARN)
         }
 
         // 3. Maskowanie Anti-DPI / SNI
