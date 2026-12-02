@@ -136,7 +136,7 @@ fun MobileProfilesScreen(
         // ── One-Tap Auto-Config by Access Code ─────────────────────────────
         MobileTechCard(
             onClick = { showAutoConfigDialog = true },
-            borderColor = MobilePalette.Cyan.copy(alpha = 0.6f),
+            borderColor = MobilePalette.BorderBright,
             backgroundColor = MobilePalette.BgSurfaceElevated,
         ) {
             Row(
@@ -147,20 +147,21 @@ fun MobileProfilesScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(MobilePalette.Cyan.copy(alpha = 0.16f)),
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MobilePalette.BgOled)
+                        .border(1.dp, MobilePalette.BorderBright, RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MobilePalette.Cyan, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MobilePalette.TextPrimary, modifier = Modifier.size(19.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Auto-konfiguracja (Kod dostępu)",
                         color = MobilePalette.TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = "Wpisz kod dostępu, aby pobrać profile i konfigurację VPS",
@@ -168,7 +169,7 @@ fun MobileProfilesScreen(
                         fontSize = 11.sp,
                     )
                 }
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MobilePalette.Cyan, modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MobilePalette.TextSecondary, modifier = Modifier.size(20.dp))
             }
         }
 
@@ -187,19 +188,19 @@ fun MobileProfilesScreen(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             QuickImportTile(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Rounded.Description,
-                tint = MobilePalette.Cyan,
+                tint = MobilePalette.TextPrimary,
                 label = "Plik .conf",
                 onClick = onPickConfigFile,
             )
             QuickImportTile(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Rounded.ContentPaste,
-                tint = MobilePalette.Emerald,
+                tint = MobilePalette.TextPrimary,
                 label = "Schowek",
                 onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -214,14 +215,14 @@ fun MobileProfilesScreen(
             QuickImportTile(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Rounded.EditNote,
-                tint = MobilePalette.Violet,
+                tint = MobilePalette.TextPrimary,
                 label = "Wklej",
                 onClick = { showPasteDialog = true },
             )
             QuickImportTile(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Rounded.QrCode2,
-                tint = MobilePalette.Amber,
+                tint = MobilePalette.TextPrimary,
                 label = "QR LAN",
                 onClick = onOpenQrImport,
             )
@@ -271,54 +272,49 @@ fun MobileProfilesScreen(
                                 ParanoidVpnService.reloadIfRunning(context)
                             }
                         },
-                        borderColor = if (isSelected) MobilePalette.Cyan.copy(alpha = 0.65f) else MobilePalette.Border,
+                        borderColor = if (isSelected) MobilePalette.Emerald.copy(alpha = 0.6f) else MobilePalette.Border,
                         backgroundColor = if (isSelected) MobilePalette.BgSurfaceElevated else MobilePalette.BgSurface,
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        (if (isSelected) MobilePalette.Cyan else MobilePalette.TextSecondary).copy(alpha = 0.13f),
-                                    ),
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MobilePalette.BgOled)
+                                    .border(1.dp, MobilePalette.Border, RoundedCornerShape(10.dp)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = profile.flagEmoji,
-                                    fontSize = 24.sp,
+                                    fontSize = 23.sp,
                                 )
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                                 ) {
+                                    SignalDot(
+                                        color = if (isSelected) MobilePalette.Emerald else MobilePalette.BorderBright,
+                                        size = 6.dp,
+                                    )
                                     Text(
                                         text = profile.displayLabelIn(settings.profiles),
                                         color = MobilePalette.TextPrimary,
-                                        fontSize = 16.sp,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                     if (profile.hasNativeAmneziaParams) {
-                                        ProtocolMiniTag("AWG", MobilePalette.Cyan)
-                                    }
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = "Aktywny",
-                                            tint = MobilePalette.Emerald,
-                                            modifier = Modifier.size(16.dp),
-                                        )
+                                        ProtocolMiniTag("AWG", MobilePalette.TextSecondary)
                                     }
                                 }
                                 Spacer(Modifier.height(2.dp))

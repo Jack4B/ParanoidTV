@@ -22,10 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VpnKey
@@ -35,8 +37,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,9 +54,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.paranoidtv.app.model.DohProvider
 import com.paranoidtv.app.model.MaskingMode
 import com.paranoidtv.app.storage.SecureStorage
+import com.paranoidtv.app.vpn.BatteryOptimizationHelper
 import com.paranoidtv.app.vpn.ParanoidVpnService
 
 private val MOBILE_MTU_PRESETS = listOf(1280, 1320, 1380, 1420)
@@ -60,7 +70,23 @@ fun MobileSettingsScreen(
     onOpenSplitTunneling: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val settings by SecureStorage.state.collectAsState()
+
+    var batteryUnrestricted by remember {
+        mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                batteryUnrestricted = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val isXiaomi = remember { BatteryOptimizationHelper.isXiaomiOrHyperOs() }
 
     Column(
         modifier = Modifier
@@ -68,37 +94,70 @@ fun MobileSettingsScreen(
             .background(MobilePalette.BgOled)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column {
             Text(
                 text = "Ustawienia",
                 color = MobilePalette.TextPrimary,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "Ochrona Anti-DPI, DNS over HTTPS i routing Android 15",
+                text = "Anti-DPI • DNS DoH • praca w tle i routing",
                 color = MobilePalette.TextMuted,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
             )
         }
 
-        // ── Section 1: Anti-DPI Masking Modes (2x3 Interactive Grid) ─────────
+        // ── Section 1: Background & Push Reliability (Xiaomi HyperOS / Android) ─
+        SectionLabel("PRACA W TLE I POWIADOMIENIA (XIAOMI / PUSH)")
+
+        MobileTechCard {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                MobileActionItem(
+                    icon = Icons.Rounded.BatteryChargingFull,
+                    title = "Optymalizacja baterii",
+                    subtitle = if (batteryUnrestricted) {
+                        "Bez ograniczeń — wiadomości Push działają przy wygaszonym ekranie"
+                    } else {
+                        "Ograniczone — wyłącz, aby otrzymywać wiadomości i połączenia w tle"
+                    },
+                    valueText = if (batteryUnrestricted) "OK" else "Napraw",
+                    statusDotColor = if (batteryUnrestricted) MobilePalette.Emerald else MobilePalette.Danger,
+                    onClick = { BatteryOptimizationHelper.requestIgnoreBatteryOptimizations(context) },
+                )
+                HorizontalHairline()
+                MobileActionItem(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = if (isXiaomi) "Autostart Xiaomi HyperOS" else "Ochrona aplikacji w tle",
+                    subtitle = if (isXiaomi) {
+                        "Włącz Autostart i ustaw Oszczędzanie baterii → Bez ograniczeń"
+                    } else {
+                        "Ustawienia aplikacji (powiadomienia i praca w tle)"
+                    },
+                    valueText = if (isXiaomi) "HyperOS" else "System",
+                    statusDotColor = if (batteryUnrestricted) MobilePalette.Emerald else MobilePalette.Amber,
+                    onClick = { BatteryOptimizationHelper.openBackgroundProtectionSettings(context) },
+                )
+            }
+        }
+
+        // ── Section 2: Anti-DPI Masking Modes (2x3 Grid) ─────────────────────
         SectionLabel("MASKOWANIE RUCHU (ANTI-DPI)")
 
         MobileTechCard {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val rows = MaskingMode.entries.chunked(2)
                 rows.forEach { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         pair.forEach { mode ->
                             val selected = mode == settings.maskingMode
@@ -106,44 +165,60 @@ fun MobileSettingsScreen(
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(13.dp))
+                                    .clip(RoundedCornerShape(11.dp))
                                     .clickable {
                                         SecureStorage.setMaskingMode(mode)
                                         ParanoidVpnService.reloadIfRunning(context)
                                     },
-                                shape = RoundedCornerShape(13.dp),
-                                color = if (selected) MobilePalette.Cyan.copy(alpha = 0.14f) else MobilePalette.BgSurfaceSoft,
+                                shape = RoundedCornerShape(11.dp),
+                                color = if (selected) MobilePalette.BgSurfaceElevated else MobilePalette.BgOled,
                                 border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) MobilePalette.Cyan else MobilePalette.Border,
+                                    width = 1.dp,
+                                    color = if (selected) MobilePalette.Emerald.copy(alpha = 0.65f) else MobilePalette.Border,
                                 ),
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
+                                Column(modifier = Modifier.padding(11.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = mode.shortLabel,
-                                            color = if (selected) MobilePalette.Cyan else MobilePalette.TextPrimary,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = if (missingVps) "VPS" else mode.phaseBadge,
-                                            color = if (missingVps) MobilePalette.Amber else MobilePalette.TextMuted,
-                                            fontSize = 9.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            SignalDot(
+                                                color = when {
+                                                    selected && !missingVps -> MobilePalette.Emerald
+                                                    selected && missingVps -> MobilePalette.Danger
+                                                    else -> MobilePalette.BorderBright
+                                                },
+                                                size = 6.dp,
+                                            )
+                                            Text(
+                                                text = mode.shortLabel,
+                                                color = if (selected) MobilePalette.TextPrimary else MobilePalette.TextSecondary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (missingVps) {
+                                            Text(
+                                                text = "VPS",
+                                                color = MobilePalette.Amber,
+                                                fontSize = 9.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
                                     }
-                                    Spacer(Modifier.height(3.dp))
+                                    Spacer(Modifier.height(4.dp))
                                     Text(
                                         text = mode.description,
-                                        color = MobilePalette.TextSecondary,
+                                        color = MobilePalette.TextMuted,
                                         fontSize = 10.sp,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
@@ -157,16 +232,15 @@ fun MobileSettingsScreen(
             }
         }
 
-        // ── Section 2: Network Protection ────────────────────────────────────
+        // ── Section 3: Network Protection ────────────────────────────────────
         SectionLabel("OCHRONA SIECI I PRYWATNOŚĆ")
 
         MobileTechCard {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 MobileToggleItem(
                     icon = Icons.Rounded.Shield,
-                    tint = MobilePalette.Emerald,
                     title = "Twardy Kill Switch",
-                    subtitle = "Blokujący interfejs TUN bez wycieków przy zerwaniu VPN",
+                    subtitle = "Blokuje sieć przy zerwaniu VPN (zero wycieków IP)",
                     checked = settings.killSwitchEnabled,
                     onCheckedChange = {
                         SecureStorage.setKillSwitch(it)
@@ -176,9 +250,8 @@ fun MobileSettingsScreen(
                 HorizontalHairline()
                 MobileToggleItem(
                     icon = Icons.Rounded.Lock,
-                    tint = MobilePalette.Violet,
                     title = "Blokada IPv6",
-                    subtitle = "Odrzuca ruch IPv6 przy profilach IPv4 (zero wycieków)",
+                    subtitle = "Odrzuca ruch IPv6 przy profilach IPv4",
                     checked = settings.blockIpv6,
                     onCheckedChange = {
                         SecureStorage.setBlockIpv6(it)
@@ -188,10 +261,10 @@ fun MobileSettingsScreen(
                 HorizontalHairline()
                 MobileActionItem(
                     icon = Icons.Rounded.VpnKey,
-                    tint = MobilePalette.Amber,
                     title = "Systemowe Always-on VPN",
-                    subtitle = "Otwórz ustawienia Androida (blokada na poziomie systemu)",
+                    subtitle = "Ustawienia Androida (blokada na poziomie systemu)",
                     valueText = "Android",
+                    statusDotColor = MobilePalette.TextMuted,
                     onClick = {
                         runCatching {
                             context.startActivity(
@@ -203,13 +276,13 @@ fun MobileSettingsScreen(
             }
         }
 
-        // ── Section 3: Encrypted DNS (DoH) ───────────────────────────────────
-        SectionLabel("SZYFROWANY DNS (DOH + TLS SNI)")
+        // ── Section 4: Encrypted DNS (DoH) ───────────────────────────────────
+        SectionLabel("SZYFROWANY DNS (DOH)")
 
         MobileTechCard {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -220,28 +293,38 @@ fun MobileSettingsScreen(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     SecureStorage.setDohProvider(provider)
                                     ParanoidVpnService.reloadIfRunning(context)
                                 },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) MobilePalette.Violet.copy(alpha = 0.16f) else MobilePalette.BgSurfaceSoft,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) MobilePalette.BgSurfaceElevated else MobilePalette.BgOled,
                             border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) MobilePalette.Violet else MobilePalette.Border,
+                                width = 1.dp,
+                                color = if (selected) MobilePalette.Emerald.copy(alpha = 0.65f) else MobilePalette.Border,
                             ),
                         ) {
                             Column(
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                                modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Text(
-                                    text = provider.displayName,
-                                    color = if (selected) MobilePalette.Violet else MobilePalette.TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    SignalDot(
+                                        color = if (selected) MobilePalette.Emerald else MobilePalette.BorderBright,
+                                        size = 5.dp,
+                                    )
+                                    Text(
+                                        text = provider.displayName,
+                                        color = if (selected) MobilePalette.TextPrimary else MobilePalette.TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = provider.host,
                                     color = MobilePalette.TextMuted,
@@ -254,23 +337,23 @@ fun MobileSettingsScreen(
                 }
                 Text(
                     text = "SNI: ${settings.dohProvider.tlsServerName} • ${settings.dohProvider.description}",
-                    color = MobilePalette.TextSecondary,
+                    color = MobilePalette.TextMuted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                 )
             }
         }
 
-        // ── Section 4: MTU & Routing ─────────────────────────────────────────
+        // ── Section 5: MTU & Routing ─────────────────────────────────────────
         SectionLabel("ROUTING, MTU I SPLIT TUNNELING")
 
         MobileTechCard {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Rozmiar MTU tunelu (zalecane 1280 pod DPI i 5G)",
+                    text = "MTU tunelu (zalecane 1280 pod DPI i 5G)",
                     color = MobilePalette.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -281,25 +364,25 @@ fun MobileSettingsScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) MobilePalette.Cyan.copy(alpha = 0.16f) else MobilePalette.BgSurfaceSoft)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (selected) MobilePalette.BgSurfaceElevated else MobilePalette.BgOled)
                                 .border(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) MobilePalette.Cyan else MobilePalette.Border,
-                                    shape = RoundedCornerShape(10.dp),
+                                    width = 1.dp,
+                                    color = if (selected) MobilePalette.Emerald.copy(alpha = 0.65f) else MobilePalette.Border,
+                                    shape = RoundedCornerShape(9.dp),
                                 )
                                 .clickable {
                                     SecureStorage.setMtu(mtu)
                                     ParanoidVpnService.reloadIfRunning(context)
                                 }
-                                .padding(vertical = 9.dp),
+                                .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = "$mtu",
-                                color = if (selected) MobilePalette.Cyan else MobilePalette.TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
+                                color = if (selected) MobilePalette.TextPrimary else MobilePalette.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 fontFamily = FontFamily.Monospace,
                             )
                         }
@@ -312,18 +395,17 @@ fun MobileSettingsScreen(
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 MobileActionItem(
                     icon = Icons.Rounded.FilterAlt,
-                    tint = MobilePalette.Cyan,
                     title = "Split Tunneling",
                     subtitle = "Wyklucz aplikacje (np. bankowość, mObywatel, Netflix)",
                     valueText = if (settings.splitTunnelingEnabled) "${settings.excludedPackages.size} wyj." else "Wył.",
+                    statusDotColor = if (settings.splitTunnelingEnabled) MobilePalette.Emerald else MobilePalette.TextMuted,
                     onClick = onOpenSplitTunneling,
                 )
                 HorizontalHairline()
                 MobileToggleItem(
                     icon = Icons.Rounded.Lan,
-                    tint = MobilePalette.Teal,
                     title = "Omiń sieć lokalną (LAN)",
-                    subtitle = "Dostęp do routera, NAS, drukarki i telewizora w Wi-Fi",
+                    subtitle = "Dostęp do routera, NAS, drukarki i TV w Wi-Fi",
                     checked = settings.bypassLan,
                     onCheckedChange = {
                         SecureStorage.setBypassLan(it)
@@ -333,16 +415,15 @@ fun MobileSettingsScreen(
                 HorizontalHairline()
                 MobileToggleItem(
                     icon = Icons.Rounded.PowerSettingsNew,
-                    tint = MobilePalette.Amber,
                     title = "Auto-połączenie przy starcie",
-                    subtitle = "Wznawia tunel po ponownym uruchomieniu telefonu",
+                    subtitle = "Wznawia tunel po restarcie telefonu",
                     checked = settings.autoConnectOnBoot,
                     onCheckedChange = { SecureStorage.setAutoConnectOnBoot(it) },
                 )
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -354,7 +435,7 @@ private fun SectionLabel(text: String) {
         fontSize = 10.sp,
         fontWeight = FontWeight.SemiBold,
         fontFamily = FontFamily.Monospace,
-        letterSpacing = 1.2.sp,
+        letterSpacing = 1.sp,
     )
 }
 
@@ -363,16 +444,15 @@ private fun HorizontalHairline() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 12.dp)
             .height(1.dp)
-            .background(MobilePalette.Border.copy(alpha = 0.7f)),
+            .background(MobilePalette.Border.copy(alpha = 0.8f)),
     )
 }
 
 @Composable
 private fun MobileToggleItem(
     icon: ImageVector,
-    tint: Color,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -382,22 +462,32 @@ private fun MobileToggleItem(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(tint.copy(alpha = 0.14f)),
+                .size(34.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(MobilePalette.BgSurfaceElevated)
+                .border(1.dp, MobilePalette.Border, RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+            Icon(icon, contentDescription = null, tint = MobilePalette.TextSecondary, modifier = Modifier.size(17.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(11.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = MobilePalette.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = MobilePalette.TextSecondary, fontSize = 12.sp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SignalDot(
+                    color = if (checked) MobilePalette.Emerald else MobilePalette.Danger,
+                    size = 6.dp,
+                )
+                Text(title, color = MobilePalette.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+            Text(subtitle, color = MobilePalette.TextSecondary, fontSize = 11.sp)
         }
         Spacer(Modifier.width(10.dp))
         Switch(
@@ -405,9 +495,9 @@ private fun MobileToggleItem(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MobilePalette.BgOled,
-                checkedTrackColor = MobilePalette.Cyan,
+                checkedTrackColor = MobilePalette.Emerald,
                 uncheckedThumbColor = MobilePalette.TextSecondary,
-                uncheckedTrackColor = MobilePalette.BgSurfaceSoft,
+                uncheckedTrackColor = MobilePalette.BgOled,
                 uncheckedBorderColor = MobilePalette.BorderBright,
             ),
         )
@@ -417,35 +507,48 @@ private fun MobileToggleItem(
 @Composable
 private fun MobileActionItem(
     icon: ImageVector,
-    tint: Color,
     title: String,
     subtitle: String,
     valueText: String,
+    statusDotColor: Color,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(tint.copy(alpha = 0.14f)),
+                .size(34.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(MobilePalette.BgSurfaceElevated)
+                .border(1.dp, MobilePalette.Border, RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+            Icon(icon, contentDescription = null, tint = MobilePalette.TextSecondary, modifier = Modifier.size(17.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(11.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = MobilePalette.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = MobilePalette.TextSecondary, fontSize = 12.sp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SignalDot(color = statusDotColor, size = 6.dp)
+                Text(title, color = MobilePalette.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+            Text(subtitle, color = MobilePalette.TextSecondary, fontSize = 11.sp)
         }
         Spacer(Modifier.width(8.dp))
-        Text(valueText, color = MobilePalette.Cyan, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MobilePalette.TextMuted, modifier = Modifier.size(20.dp))
+        Text(
+            text = valueText,
+            color = MobilePalette.TextPrimary,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MobilePalette.TextMuted, modifier = Modifier.size(18.dp))
     }
 }

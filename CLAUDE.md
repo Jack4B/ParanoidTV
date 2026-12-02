@@ -55,6 +55,9 @@
   - Dodano jedno-klikową **Auto-Konfigurację** (`AutoConfigBundle`) po samym kodzie dostępu lub linku `paranoid://`: pobieranie zaszyfrowanego **AES-256-GCM** (PBKDF2-HMAC-SHA256, 100 000 iteracji) pakietu `.pconf` (wiele profili Proton WireGuard + `vless://` + domyślny tryb `Chaining`), deterministyczne nieodgadywalne nazwy plików (`sha256[:16].pconf`), zero logów po stronie serwera (`scripts/oracle_autoconfig_setup.sh`) i generator pakietów (`scripts/build_autoconfig_bundle.py`), adres serwera wstrzykiwany z sekretu CI `AUTOCONFIG_BASE_URL` (zero wycieków IP w repozytorium).
 - [x] **Etap 14 (`v0.3.1`–`v0.3.2` — nazwy profili jako kraje + flagi dla 55+ państw + czyste pola kodu dostępu):** dodano wspólny katalog `CountryCatalog` (55+ państw: ISO-2 + polskie/angielskie nazwy + flagi emoji), wyczyszczono nazwy profili w całym UI TV i Mobile do samej nazwy państwa + flagi (np. `🇵🇱 Polska`, `🇩🇪 Niemcy`, z automatycznym numerowaniem `#1/#2` tylko przy wielu serwerach z tego samego kraju) oraz usunięto przykładową podpowiedź kodu dostępu z UI.
 - [x] **Etap 15 (`v0.3.3` — stały certyfikat podpisywania Release APK w GitHub Actions):** wygenerowano stały klucz RSA-4096 PKCS12 (`paranoid-release.keystore`, ważny 10 000 dni) zapisany w sekretach GitHub (`KEYSTORE_BASE64`, `KEYSTORE_PASS`, `ALIAS_NAME`, `ALIAS_PASS`) i podpięto automatyczne podpisywanie wydań w `.github/workflows/ci.yml` — od `v0.3.3` aktualizacje APK instalują się bezpośrednio bez odinstalowywania i utraty profili.
+- [x] **Etap 16 (`v0.4.0` — poprawki Push/wiadomości na Xiaomi HyperOS + stonowany redesign techniczny Mobile UI):**
+  - **Xiaomi 14T / HyperOS & Push (FCM):** dynamiczne wiązanie fizycznej sieci (`setUnderlyingNetworks`) przy starcie i przełączaniu Wi-Fi/5G, wykluczenie własnego pakietu z TUN (`addDisallowedApplication(packageName)`), `tcp_keep_alive: "30s"` + `tcp_keep_alive_interval: "15s"` na outboundzie VLESS/SS (zapobiega cichemu rozłączaniu TCP 443 przez NAT operatora przy wygaszonym ekranie), `START_STICKY` z auto-wznawianiem, `FOREGROUND_SERVICE_IMMEDIATE` oraz nowy `BatteryOptimizationHelper` z 1-klikową konfiguracją `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` i skrótem do Autostartu Xiaomi HyperOS.
+  - **Redesign Mobile UI/UX:** stonowana, techniczna paleta grafitowo-monochromatyczna (`#080A0D` / `#101318`) z semantycznymi diodami LED (zielony/czerwony/bursztynowy), kompaktowy nagłówek ze wskaźnikiem LED + timerem (bez wielkiego napisu `TUNEL AKTYWNY`), precyzyjny przycisk zasilania `168 dp`, 1-klikowy pasek szybkiej zmiany kraju z pulpitu oraz pasek kontrolek LED (`Chaining`, `KS`, `DoH`, `IPv6`, `Push`).
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -74,4 +77,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–15 ukończone — stały klucz podpisywania Release APK w GitHub Actions, bezproblemowe aktualizacje od `v0.3.3`)*
+*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–16 ukończone — poprawki Push/Xiaomi HyperOS + stonowany techniczny redesign Mobile UI, wydanie `v0.4.0`)*

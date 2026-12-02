@@ -12,12 +12,18 @@ object DefaultNetworkMonitor {
     @Volatile
     private var listener: InterfaceUpdateListener? = null
 
+    @Volatile
+    private var underlyingNetworkCallback: ((Network?) -> Unit)? = null
+
     suspend fun start() {
         DefaultNetworkListener.start(this) { network ->
             defaultNetwork = network
+            underlyingNetworkCallback?.invoke(network)
             checkDefaultInterfaceUpdate(network)
         }
-        defaultNetwork = ParanoidApplication.connectivity.activeNetwork
+        val active = ParanoidApplication.connectivity.activeNetwork
+        defaultNetwork = active
+        underlyingNetworkCallback?.invoke(active)
     }
 
     suspend fun stop() {
@@ -25,6 +31,10 @@ object DefaultNetworkMonitor {
     }
 
     suspend fun require(): Network = defaultNetwork ?: DefaultNetworkListener.get()
+
+    fun setUnderlyingNetworkCallback(callback: ((Network?) -> Unit)?) {
+        this.underlyingNetworkCallback = callback
+    }
 
     fun setListener(listener: InterfaceUpdateListener?) {
         this.listener = listener

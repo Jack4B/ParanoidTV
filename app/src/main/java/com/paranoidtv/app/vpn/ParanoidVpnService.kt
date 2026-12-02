@@ -66,25 +66,40 @@ class ParanoidVpnService :
     private var stopping = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        // System restart after memory kill (e.g. Xiaomi HyperOS PowerKeeper)
+        if (intent == null) {
+            if (SecureStorage.startedByUser) {
+                MemoryLogStore.info("Wznawianie tunelu po restarcie procesu przez system…")
+                promoteToForeground(getString(R.string.status_connecting))
+                serviceScope.launch { startTunnel() }
+                return START_STICKY
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        return when (intent.action) {
             ACTION_STOP, ACTION_RELEASE_KILL_SWITCH -> {
                 serviceScope.launch { stopTunnel(userInitiated = true) }
+                START_NOT_STICKY
             }
 
             ACTION_RELOAD -> {
                 serviceScope.launch { reloadTunnel() }
+                START_STICKY
             }
 
             ACTION_PING -> {
                 serviceScope.launch { triggerUrlTest() }
+                START_STICKY
             }
 
             else -> {
                 promoteToForeground(getString(R.string.status_connecting))
                 serviceScope.launch { startTunnel() }
+                START_STICKY
             }
         }
-        return START_NOT_STICKY
     }
 
     override fun onRevoke() {
@@ -197,12 +212,21 @@ class ParanoidVpnService :
                 if (!addedV6) builder.addRoute("::", 0)
             }
 
+            // Always exclude ParanoidVPN itself to avoid routing loops on aggressive OEM ROMs (HyperOS/MIUI)
+            runCatching { builder.addDisallowedApplication(packageName) }
+
             // Split Tunneling: exclude selected apps (e.g. Netflix / YouTube)
             val excludeIt = options.excludePackage
             while (excludeIt.hasNext()) {
                 val pkg = excludeIt.next()
                 runCatching { builder.addDisallowedApplication(pkg) }
             }
+        }
+
+        // Bind physical underlying network so Android 14/15 & Xiaomi HyperOS propagate real Wi-Fi/5G
+        // capabilities to FCM Push (TCP 5228) and keep background messaging alive across Doze/handoffs.
+        DefaultNetworkMonitor.defaultNetwork?.let { underlying ->
+            runCatching { builder.setUnderlyingNetworks(arrayOf(underlying)) }
         }
 
         val established = builder.establish()
@@ -267,6 +291,13 @@ class ParanoidVpnService :
 
         try {
             closeCoreLocked()
+            DefaultNetworkMonitor.setUnderlyingNetworkCallback { network ->
+                if (!stopping && tunFd != null) {
+                    runCatching {
+                        setUnderlyingNetworks(if (network != null) arrayOf(network) else null)
+                    }
+                }
+            }
             DefaultNetworkMonitor.start()
 
             // Start CommandServer BEFORE WgBridge so libbox registers our PlatformInterface
@@ -519,6 +550,7 @@ class ParanoidVpnService :
         pingMonitorJob = null
         commandClient?.disconnect()
         commandClient = null
+        runCatching { DefaultNetworkMonitor.setUnderlyingNetworkCallback(null) }
         runCatching { DefaultNetworkMonitor.setListener(null) }
         commandServer?.let { srv ->
             runCatching { srv.closeService() }
@@ -574,6 +606,7 @@ class ParanoidVpnService :
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openAppIntent)
             .addAction(0, getString(R.string.action_disconnect), stopIntent)
             .build()

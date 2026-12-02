@@ -232,6 +232,10 @@ object ParanoidConfigBuilder {
             put("uuid", vps.credential)
             if (vps.flow.isNotBlank()) put("flow", vps.flow)
             put("packet_encoding", "xudp")
+            // OS-level TCP Keep-Alive: prevents mobile carrier NAT & Xiaomi HyperOS Doze from silently
+            // dropping idle TCP 443 Reality tunnels (keeps FCM push notifications alive with screen off).
+            put("tcp_keep_alive", "30s")
+            put("tcp_keep_alive_interval", "15s")
             put(
                 "tls",
                 JSONObject().apply {
@@ -290,6 +294,8 @@ object ParanoidConfigBuilder {
             put("server_port", vps.port)
             put("method", vps.ssMethod.ifBlank { "2022-blake3-aes-128-gcm" })
             put("password", vps.credential)
+            put("tcp_keep_alive", "30s")
+            put("tcp_keep_alive_interval", "15s")
         }
     }
 
