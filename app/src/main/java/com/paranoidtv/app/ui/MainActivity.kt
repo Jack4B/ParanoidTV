@@ -157,18 +157,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importRawConfig(rawText: String, suggestedName: String? = null) {
-        val result = ConfigImporter.importRaw(rawText, suggestedName)
-        importBannerState.value = result.fold(
-            onSuccess = { "✓ $it" },
-            onFailure = { "✗ ${it.message ?: "Błąd importu konfiguracji"}" },
-        )
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = ConfigImporter.importRaw(rawText, suggestedName)
+            withContext(Dispatchers.Main) {
+                importBannerState.value = result.fold(
+                    onSuccess = { "✓ $it" },
+                    onFailure = { "✗ ${it.message ?: "Błąd importu konfiguracji"}" },
+                )
+            }
+        }
     }
 
     private fun handleViewIntent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
-        if (uri.scheme == "file" || uri.scheme == "content") {
-            importFromUri(uri)
+        when (uri.scheme?.lowercase()) {
+            "paranoid", "paranoids" -> importRawConfig(uri.toString(), null)
+            "file", "content" -> importFromUri(uri)
         }
     }
 

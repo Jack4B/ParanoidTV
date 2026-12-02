@@ -48,11 +48,13 @@ android {
         // Target devices: Leelbox L1 (Android TV 12, API 31) & Realme GT 7T (Android 15, API 35).
         minSdk = 26
         targetSdk = 36
-        versionCode = 202
-        versionName = "0.2.2"
+        versionCode = 300
+        versionName = "0.3.0"
         base.archivesName.set("ParanoidTV-${versionName}")
 
         buildConfigField("boolean", "HAS_LIBBOX_NATIVE", hasLibboxAar.toString())
+        val autoConfigUrl = getProps("AUTOCONFIG_BASE_URL").replace("\"", "")
+        buildConfigField("String", "AUTOCONFIG_BASE_URL", "\"$autoConfigUrl\"")
 
         if (hasLibboxAar) {
             ndk {

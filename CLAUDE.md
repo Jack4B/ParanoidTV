@@ -50,6 +50,9 @@
 - [x] **Etap 10 (`v0.2.1` — poprawki po pierwszych testach na TV):** naprawa błędów `EOF` w trybie **AmneziaWG** (wymuszenie `ipv4_only` + brak IPv6 na TUN w `AmneziaWG` i przy `Blokada IPv6`), niezawodny pomiar **PING** (cykliczny + na kliknięcie kafelka na TV i telefonie z bezpośrednią sondą TCP RTT przez tunel), naprawa uciętej karty „Importuj z pliku” na `ProfilesScreen` (kompaktowy baner w top-barze + scroll), naprawa zawijania przycisków `Wstrzymaj`/`Wyczyść` na `LogsScreen` oraz detekcji kraju `wg-DE-539` → `Niemcy`.
 - [x] **Etap 11 (`v0.2.2` — stabilność M3U/IPTV i 100% eliminacja błędów IPv6):** usunięcie zbędnej warstwy `urltest` z gorącej ścieżki strumieniowania M3U, szybki `sniff` (`300ms`), cache DNS wyłącznie w RAM (`optimistic: true`, `cache_capacity: 2048`) + odrzucanie `HTTPS`/`SVCB`, `TUN_IPV6` + natychmiastowy `reject` dla IPv6 (zero `missing IPv6 local address` i zero przestojów Happy Eyeballs) oraz domyślny DoH **Cloudflare (`1.1.1.1`)** bez filtrowania domen list M3U/IPTV.
 - [x] **Etap 12 (VPS Oracle Cloud — VLESS + Reality):** dodano automatyczny skrypt wdrożeniowy `scripts/oracle_vless_reality_setup.sh` (Ubuntu 24.04 ARM64/AMD64, BBR, czyszczenie `REJECT` w iptables OCI, UFW, `sing-box` + `CAP_NET_BIND_SERVICE`, generowanie kluczy x25519 Reality i gotowego URI `vless://` + QR w terminalu w 100% zgodnego z `VpsUriParser` i trybami `VLESS + Reality` / `Chaining`).
+- [x] **Etap 13 (`v0.3.0` — naprawa zawieszania UI mobilnego + Auto-Konfiguracja po kodzie dostępu):**
+  - Wyeliminowano zamrażanie aplikacji na Androidzie 15: przeniesiono `ConnectivityManager.NetworkCallback` w `DefaultNetworkListener` na dedykowany `HandlerThread` z nieblokującym `trySend` na `Dispatchers.IO`, przeniesiono zapis `EncryptedSharedPreferences` w `SecureStorage` na wątek w tle oraz usunięto zbyt restrykcyjną blokadę `Lifecycle.State.RESUMED` i długi 700 ms crossfade w `MobileNavigation`.
+  - Dodano jedno-klikową **Auto-Konfigurację** (`AutoConfigBundle`) po samym kodzie dostępu (np. `MARIAN`) lub linku `paranoid://`: pobieranie zaszyfrowanego **AES-256-GCM** (PBKDF2-HMAC-SHA256, 100 000 iteracji) pakietu `.pconf` (wiele profili Proton WireGuard + `vless://` + domyślny tryb `Chaining`), deterministyczne nieodgadywalne nazwy plików (`sha256[:16].pconf`), zero logów po stronie serwera (`scripts/oracle_autoconfig_setup.sh`) i generator pakietów (`scripts/build_autoconfig_bundle.py`), adres serwera wstrzykiwany z sekretu CI `AUTOCONFIG_BASE_URL` (zero wycieków IP w repozytorium).
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -69,4 +72,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 1 grudnia 2026 (Etapy 0–9 ukończone — dwa warianty `tv` + `mobile` gotowe, makiety OLED w README, wydanie `v0.2.0`)*
+*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–13 ukończone — naprawa zamrażania UI mobilnego + szyfrowana Auto-Konfiguracja po kodzie dostępu, wydanie `v0.3.0`)*

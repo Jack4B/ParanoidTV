@@ -91,6 +91,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests & build native TV + Mobile Release & Debug APKs
+        env:
+          AUTOCONFIG_BASE_URL: ${{ secrets.AUTOCONFIG_BASE_URL }}
         run: ./gradlew testTvDebugUnitTest testMobileDebugUnitTest assembleTvRelease assembleMobileRelease assembleTvDebug assembleMobileDebug --no-daemon
 
       - name: Verify native libbox.so & APK signatures

@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dns
@@ -29,12 +30,15 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +47,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,15 +55,20 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import com.paranoidtv.app.BuildConfig
 import com.paranoidtv.app.model.WireGuardProfile
 import com.paranoidtv.app.storage.SecureStorage
+import com.paranoidtv.app.transfer.AutoConfigBundle
 import com.paranoidtv.app.ui.Routes
 import com.paranoidtv.app.ui.components.AndroidTvBadge
 import com.paranoidtv.app.ui.components.ParanoidBrandLogo
 import com.paranoidtv.app.ui.components.ParanoidFocusableCard
 import com.paranoidtv.app.ui.theme.ParanoidPalette
 import com.paranoidtv.app.vpn.ParanoidVpnService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Ekran Profile odwzorowujący makietę nr 1:
@@ -76,8 +86,12 @@ fun ProfilesScreen(
     importBanner: String? = null,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val settings by SecureStorage.state.collectAsState()
     var actionTarget by remember { mutableStateOf<WireGuardProfile?>(null) }
+    var showAutoConfigDialog by remember { mutableStateOf(false) }
+    var localImportBanner by remember { mutableStateOf<String?>(null) }
+    val effectiveBanner = localImportBanner ?: importBanner
 
     val firstProfileFocus = remember { FocusRequester() }
     val qrButtonFocus = remember { FocusRequester() }
@@ -108,7 +122,7 @@ fun ProfilesScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                if (!importBanner.isNullOrBlank()) {
+                if (!effectiveBanner.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -117,7 +131,7 @@ fun ProfilesScreen(
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                     ) {
                         Text(
-                            text = importBanner,
+                            text = effectiveBanner,
                             color = ParanoidPalette.AccentCyan,
                             fontSize = 13.sp,
                             maxLines = 1,
@@ -300,12 +314,20 @@ fun ProfilesScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(qrButtonFocus),
+                    icon = Icons.Default.AutoFixHigh,
+                    title = "Auto-konfiguracja (Kod)",
+                    subtitle = "Wpisz kod dostępu (np. MARIAN) — pobierze profile i VPS",
+                    onClick = { showAutoConfigDialog = true },
+                )
+                Spacer(Modifier.height(10.dp))
+                ImportOptionCard(
+                    modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Default.QrCode2,
                     title = "Importuj przez QR",
                     subtitle = "Skanuj kod QR z telefonu (serwer LAN 60 s)",
                     onClick = onImportQr,
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 ImportOptionCard(
                     modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Default.Description,
@@ -361,6 +383,117 @@ fun ProfilesScreen(
                         tint = ParanoidPalette.TextSecondary,
                         modifier = Modifier.size(18.dp),
                     )
+                }
+            }
+        }
+    }
+
+    // ── Auto-Config by Access Code Dialog (TV D-Pad) ─────────────────────────
+    if (showAutoConfigDialog) {
+        var accessCode by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var errorText by remember { mutableStateOf<String?>(null) }
+        val fetchFocus = remember { FocusRequester() }
+
+        Dialog(onDismissRequest = { if (!busy) showAutoConfigDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .width(480.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ParanoidPalette.SurfaceCard)
+                    .border(1.dp, ParanoidPalette.BorderSubtle, RoundedCornerShape(18.dp))
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Auto-konfiguracja (Kod)", color = ParanoidPalette.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Wpisz kod dostępu (np. MARIAN). Aplikacja pobierze zaszyfrowane profile Proton i konfigurację VPS.",
+                    color = ParanoidPalette.TextSecondary,
+                    fontSize = 14.sp,
+                )
+                OutlinedTextField(
+                    value = accessCode,
+                    onValueChange = {
+                        accessCode = it
+                        errorText = null
+                    },
+                    enabled = !busy,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("np. MARIAN", fontFamily = FontFamily.Monospace) },
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ParanoidPalette.TextPrimary,
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ParanoidPalette.AccentCyan,
+                        unfocusedBorderColor = ParanoidPalette.BorderSubtle,
+                        focusedContainerColor = ParanoidPalette.BgCanvas,
+                        unfocusedContainerColor = ParanoidPalette.BgCanvas,
+                    ),
+                )
+                if (errorText != null) {
+                    Text(errorText!!, color = ParanoidPalette.StatusDanger, fontSize = 13.sp)
+                }
+                if (busy) {
+                    Text("Pobieranie i odszyfrowywanie AES-256…", color = ParanoidPalette.AccentCyan, fontSize = 13.sp)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ParanoidFocusableCard(
+                        onClick = {
+                            if (busy || accessCode.isBlank()) return@ParanoidFocusableCard
+                            busy = true
+                            errorText = null
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    AutoConfigBundle.fetchByAccessCode(
+                                        codeOrLink = accessCode,
+                                        serverBaseUrlOverride = BuildConfig.AUTOCONFIG_BASE_URL.takeIf { it.isNotBlank() },
+                                    )
+                                }
+                                busy = false
+                                res.fold(
+                                    onSuccess = { msg ->
+                                        localImportBanner = "✓ $msg"
+                                        showAutoConfigDialog = false
+                                        ParanoidVpnService.reloadIfRunning(context)
+                                    },
+                                    onFailure = { err ->
+                                        errorText = err.message ?: "Błąd pobierania konfiguracji."
+                                    },
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(fetchFocus),
+                        containerColor = ParanoidPalette.SurfaceCardElevated,
+                    ) {
+                        Text(
+                            text = if (busy) "Pobieranie…" else "Pobierz",
+                            color = ParanoidPalette.AccentCyan,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                        )
+                    }
+                    ParanoidFocusableCard(
+                        onClick = { if (!busy) showAutoConfigDialog = false },
+                        modifier = Modifier.weight(1f),
+                        containerColor = ParanoidPalette.BgCanvas,
+                    ) {
+                        Text(
+                            text = "Anuluj",
+                            color = ParanoidPalette.TextSecondary,
+                            fontSize = 16.sp,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                        )
+                    }
                 }
             }
         }

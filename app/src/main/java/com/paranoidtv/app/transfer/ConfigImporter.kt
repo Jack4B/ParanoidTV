@@ -8,14 +8,30 @@ import com.paranoidtv.app.privacy.MemoryLogStore
 import com.paranoidtv.app.storage.SecureStorage
 
 /**
- * Wspólny punkt importu konfiguracji (z serwera QR LAN, z pliku/USB przez SAF lub z intencji VIEW).
- * Obsługuje pliki `.conf` (Proton VPN / WireGuard / AmneziaWG) oraz linki VPS (`vless://`, `hy2://`, `ss://`).
+ * Wspólny punkt importu konfiguracji (z serwera QR LAN, z pliku/USB przez SAF, ze schowka lub z intencji VIEW).
+ * Obsługuje:
+ * - Linki Auto-Konfiguracji (`paranoid://IP:8443/start.pconf#KOD` lub `http://.../start.pconf#KOD`),
+ * - Gotowe pakiety JSON Auto-Config (szyfrowane lub jawne),
+ * - Pliki `.conf` (Proton VPN / WireGuard / AmneziaWG),
+ * - Linki VPS (`vless://`, `hy2://`, `ss://`).
  */
 object ConfigImporter {
-    fun importRaw(rawText: String, suggestedFilename: String? = null): Result<String> {
+    fun importRaw(
+        rawText: String,
+        suggestedFilename: String? = null,
+        passphrase: String? = null,
+    ): Result<String> {
         val text = rawText.trim()
         if (text.isEmpty()) {
             return Result.failure(IllegalArgumentException("Pusta zawartość konfiguracji."))
+        }
+
+        if (AutoConfigBundle.looksLikeAutoConfigLink(text)) {
+            return AutoConfigBundle.fetchAndImport(text, passphrase = passphrase)
+        }
+
+        if (AutoConfigBundle.looksLikeBundleJson(text)) {
+            return AutoConfigBundle.importBundlePayload(text, passphrase = passphrase)
         }
 
         if (WireGuardParser.looksLikeWireGuardConf(text)) {
@@ -29,7 +45,6 @@ object ConfigImporter {
         if (VpsUriParser.looksLikeVpsUri(text)) {
             return VpsUriParser.parse(text).map { vps ->
                 SecureStorage.setVpsConfig(vps)
-                // If user has no WireGuard profile yet, switch mode to match the imported VPS protocol
                 if (SecureStorage.current.activeProfile == null) {
                     val autoMode = when (vps.protocol) {
                         VpsProtocol.VLESS_REALITY -> MaskingMode.VLESS_REALITY
@@ -45,7 +60,7 @@ object ConfigImporter {
 
         return Result.failure(
             IllegalArgumentException(
-                "Nierozpoznany format. Wyślij plik WireGuard (.conf) lub link VPS (vless://, hy2://, ss://).",
+                "Nierozpoznany format. Wklej link paranoid://..., plik WireGuard (.conf) lub link VPS (vless://, hy2://, ss://).",
             ),
         )
     }

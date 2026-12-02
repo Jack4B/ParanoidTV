@@ -155,10 +155,19 @@ object SecureStorage {
         )
     }
 
-    private fun commit(edit: SharedPreferences.Editor.() -> Unit) {
+    private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "paranoid-vault-io").apply { isDaemon = true }
+    }
+
+    private fun commit(
+        updateState: (ParanoidSettingsState) -> ParanoidSettingsState,
+        edit: SharedPreferences.Editor.() -> Unit,
+    ) {
         val p = requirePrefs()
-        p.edit().apply(edit).apply()
-        _state.value = readState(p)
+        _state.value = updateState(_state.value)
+        ioExecutor.execute {
+            runCatching { p.edit().apply(edit).apply() }
+        }
     }
 
     fun addProfile(profile: WireGuardProfile, select: Boolean = true): WireGuardProfile {
@@ -172,22 +181,33 @@ object SecureStorage {
         }
         val stored = profile.copy(name = uniqueName)
         val updated = current.profiles + stored
-        commit {
+        val nextSelected = if (select || current.selectedProfileId == null) stored.id else current.selectedProfileId
+        val nextMode = if (stored.hasNativeAmneziaParams && current.maskingMode == MaskingMode.OFF) {
+            MaskingMode.AMNEZIA_WG
+        } else {
+            current.maskingMode
+        }
+        commit(
+            updateState = {
+                it.copy(
+                    profiles = updated,
+                    selectedProfileId = nextSelected,
+                    maskingMode = nextMode,
+                )
+            },
+        ) {
             putString(KEY_PROFILES, json.encodeToString(updated))
-            if (select || current.selectedProfileId == null) {
-                putString(KEY_SELECTED_PROFILE, stored.id)
-            }
-            // If imported .conf has native AmneziaWG params, auto-switch masking to AmneziaWG
-            if (stored.hasNativeAmneziaParams && current.maskingMode == MaskingMode.OFF) {
-                putString(KEY_MASKING_MODE, MaskingMode.AMNEZIA_WG.id)
-            }
+            if (nextSelected != null) putString(KEY_SELECTED_PROFILE, nextSelected)
+            if (nextMode != current.maskingMode) putString(KEY_MASKING_MODE, nextMode.id)
         }
         return stored
     }
 
     fun selectProfile(profileId: String) {
         if (current.profiles.none { it.id == profileId }) return
-        commit { putString(KEY_SELECTED_PROFILE, profileId) }
+        commit(updateState = { it.copy(selectedProfileId = profileId) }) {
+            putString(KEY_SELECTED_PROFILE, profileId)
+        }
     }
 
     fun deleteProfile(profileId: String) {
@@ -197,27 +217,50 @@ object SecureStorage {
         } else {
             current.selectedProfileId
         }
-        commit {
+        commit(updateState = { it.copy(profiles = remaining, selectedProfileId = nextSelected) }) {
             putString(KEY_PROFILES, json.encodeToString(remaining))
             if (nextSelected != null) putString(KEY_SELECTED_PROFILE, nextSelected)
             else remove(KEY_SELECTED_PROFILE)
         }
     }
 
-    fun setMaskingMode(mode: MaskingMode) = commit { putString(KEY_MASKING_MODE, mode.id) }
-    fun setDohProvider(provider: DohProvider) = commit { putString(KEY_DOH_PROVIDER, provider.id) }
-    fun setKillSwitch(enabled: Boolean) = commit { putBoolean(KEY_KILL_SWITCH, enabled) }
-    fun setBlockIpv6(enabled: Boolean) = commit { putBoolean(KEY_BLOCK_IPV6, enabled) }
-    fun setMtu(mtu: Int) = commit { putInt(KEY_MTU, mtu.coerceIn(1200, 1500)) }
-    fun setBypassLan(enabled: Boolean) = commit { putBoolean(KEY_BYPASS_LAN, enabled) }
-    fun setAutoConnectOnBoot(enabled: Boolean) = commit { putBoolean(KEY_AUTO_CONNECT, enabled) }
+    fun setMaskingMode(mode: MaskingMode) = commit(updateState = { it.copy(maskingMode = mode) }) {
+        putString(KEY_MASKING_MODE, mode.id)
+    }
 
-    fun setSplitTunneling(enabled: Boolean, excludedPackages: Set<String>) = commit {
+    fun setDohProvider(provider: DohProvider) = commit(updateState = { it.copy(dohProvider = provider) }) {
+        putString(KEY_DOH_PROVIDER, provider.id)
+    }
+
+    fun setKillSwitch(enabled: Boolean) = commit(updateState = { it.copy(killSwitchEnabled = enabled) }) {
+        putBoolean(KEY_KILL_SWITCH, enabled)
+    }
+
+    fun setBlockIpv6(enabled: Boolean) = commit(updateState = { it.copy(blockIpv6 = enabled) }) {
+        putBoolean(KEY_BLOCK_IPV6, enabled)
+    }
+
+    fun setMtu(mtu: Int) {
+        val clamped = mtu.coerceIn(1200, 1500)
+        commit(updateState = { it.copy(mtu = clamped) }) { putInt(KEY_MTU, clamped) }
+    }
+
+    fun setBypassLan(enabled: Boolean) = commit(updateState = { it.copy(bypassLan = enabled) }) {
+        putBoolean(KEY_BYPASS_LAN, enabled)
+    }
+
+    fun setAutoConnectOnBoot(enabled: Boolean) = commit(updateState = { it.copy(autoConnectOnBoot = enabled) }) {
+        putBoolean(KEY_AUTO_CONNECT, enabled)
+    }
+
+    fun setSplitTunneling(enabled: Boolean, excludedPackages: Set<String>) = commit(
+        updateState = { it.copy(splitTunnelingEnabled = enabled, excludedPackages = excludedPackages.toSet()) },
+    ) {
         putBoolean(KEY_SPLIT_TUNNEL_ENABLED, enabled)
         putStringSet(KEY_EXCLUDED_PACKAGES, excludedPackages)
     }
 
-    fun setVpsConfig(config: VpsConfig?) = commit {
+    fun setVpsConfig(config: VpsConfig?) = commit(updateState = { it.copy(vpsConfig = config) }) {
         if (config == null) remove(KEY_VPS_CONFIG)
         else putString(KEY_VPS_CONFIG, json.encodeToString(config))
     }

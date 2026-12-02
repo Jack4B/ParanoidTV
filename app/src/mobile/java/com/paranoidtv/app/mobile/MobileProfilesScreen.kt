@@ -22,7 +22,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +48,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,10 +61,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paranoidtv.app.BuildConfig
 import com.paranoidtv.app.model.MaskingMode
 import com.paranoidtv.app.model.WireGuardProfile
 import com.paranoidtv.app.storage.SecureStorage
+import com.paranoidtv.app.transfer.AutoConfigBundle
 import com.paranoidtv.app.vpn.ParanoidVpnService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MobileProfilesScreen(
@@ -71,9 +80,13 @@ fun MobileProfilesScreen(
     onClearImportBanner: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val settings by SecureStorage.state.collectAsState()
     var showPasteDialog by remember { mutableStateOf(false) }
+    var showAutoConfigDialog by remember { mutableStateOf(false) }
+    var localStatusBanner by remember { mutableStateOf<String?>(null) }
     var deleteCandidate by remember { mutableStateOf<WireGuardProfile?>(null) }
+    val activeBanner = localStatusBanner ?: importBanner
 
     Column(
         modifier = Modifier
@@ -95,9 +108,9 @@ fun MobileProfilesScreen(
             fontFamily = FontFamily.Monospace,
         )
 
-        if (!importBanner.isNullOrBlank()) {
+        if (!activeBanner.isNullOrBlank()) {
             Spacer(Modifier.height(12.dp))
-            val isErr = importBanner.startsWith("✗")
+            val isErr = activeBanner.startsWith("✗")
             val bannerColor = if (isErr) MobilePalette.Danger else MobilePalette.Emerald
             Row(
                 modifier = Modifier
@@ -105,17 +118,61 @@ fun MobileProfilesScreen(
                     .clip(RoundedCornerShape(12.dp))
                     .background(bannerColor.copy(alpha = 0.12f))
                     .border(1.dp, bannerColor.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                    .clickable(onClick = onClearImportBanner)
+                    .clickable {
+                        localStatusBanner = null
+                        onClearImportBanner()
+                    }
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(importBanner, color = MobilePalette.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(activeBanner, color = MobilePalette.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Text("OK", color = bannerColor, fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
+
+        // ── One-Tap Auto-Config by Access Code (e.g. MARIAN) ─────────────────
+        MobileTechCard(
+            onClick = { showAutoConfigDialog = true },
+            borderColor = MobilePalette.Cyan.copy(alpha = 0.6f),
+            backgroundColor = MobilePalette.BgSurfaceElevated,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(MobilePalette.Cyan.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MobilePalette.Cyan, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto-konfiguracja (Kod dostępu)",
+                        color = MobilePalette.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Wpisz hasło (np. MARIAN), aby pobrać profile Proton + VLESS",
+                        color = MobilePalette.TextSecondary,
+                        fontSize = 11.sp,
+                    )
+                }
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MobilePalette.Cyan, modifier = Modifier.size(22.dp))
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
 
         // ── Quick Import Action Row (File / Clipboard / Paste / QR LAN) ──────
         Text(
@@ -368,6 +425,136 @@ fun MobileProfilesScreen(
                 Spacer(Modifier.height(12.dp))
             }
         }
+    }
+
+    // ── Auto-Config by Access Code Dialog (e.g. MARIAN) ──────────────────────
+    if (showAutoConfigDialog) {
+        val defaultServer = BuildConfig.AUTOCONFIG_BASE_URL
+        var accessCode by remember { mutableStateOf("") }
+        var customServer by remember { mutableStateOf(defaultServer) }
+        var showServerField by remember { mutableStateOf(defaultServer.isBlank()) }
+        var busy by remember { mutableStateOf(false) }
+        var dialogError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { if (!busy) showAutoConfigDialog = false },
+            containerColor = MobilePalette.BgSurfaceElevated,
+            titleContentColor = MobilePalette.TextPrimary,
+            textContentColor = MobilePalette.TextSecondary,
+            title = { Text("Auto-konfiguracja", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Wpisz kod dostępu otrzymany od administratora (np. MARIAN). Aplikacja pobierze zaszyfrowane profile Proton i VPS.",
+                        fontSize = 13.sp,
+                    )
+                    OutlinedTextField(
+                        value = accessCode,
+                        onValueChange = {
+                            accessCode = it
+                            dialogError = null
+                        },
+                        enabled = !busy,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Kod dostępu (hasło)") },
+                        placeholder = { Text("np. MARIAN", fontFamily = FontFamily.Monospace) },
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MobilePalette.TextPrimary,
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MobilePalette.Cyan,
+                            unfocusedBorderColor = MobilePalette.BorderBright,
+                            focusedContainerColor = MobilePalette.BgOled,
+                            unfocusedContainerColor = MobilePalette.BgOled,
+                        ),
+                    )
+                    if (showServerField) {
+                        OutlinedTextField(
+                            value = customServer,
+                            onValueChange = { customServer = it },
+                            enabled = !busy,
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Adres serwera (opcjonalnie)") },
+                            placeholder = { Text("http://IP:8443", fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
+                            textStyle = androidx.compose.ui.text.TextStyle(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                                color = MobilePalette.TextPrimary,
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MobilePalette.Cyan,
+                                unfocusedBorderColor = MobilePalette.BorderBright,
+                                focusedContainerColor = MobilePalette.BgOled,
+                                unfocusedContainerColor = MobilePalette.BgOled,
+                            ),
+                        )
+                    } else {
+                        Text(
+                            text = "Zmień adres serwera…",
+                            color = MobilePalette.TextMuted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.clickable { showServerField = true },
+                        )
+                    }
+                    if (dialogError != null) {
+                        Text(dialogError!!, color = MobilePalette.Danger, fontSize = 12.sp)
+                    }
+                    if (busy) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MobilePalette.Cyan)
+                            Text("Pobieranie i odszyfrowywanie AES-256…", fontSize = 12.sp, color = MobilePalette.Cyan)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy && accessCode.isNotBlank(),
+                    onClick = {
+                        busy = true
+                        dialogError = null
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                AutoConfigBundle.fetchByAccessCode(
+                                    codeOrLink = accessCode,
+                                    serverBaseUrlOverride = customServer.takeIf { it.isNotBlank() },
+                                )
+                            }
+                            busy = false
+                            res.fold(
+                                onSuccess = { msg ->
+                                    localStatusBanner = "✓ $msg"
+                                    showAutoConfigDialog = false
+                                    ParanoidVpnService.reloadIfRunning(context)
+                                },
+                                onFailure = { err ->
+                                    dialogError = err.message ?: "Nie udało się pobrać konfiguracji."
+                                },
+                            )
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MobilePalette.Cyan,
+                        contentColor = MobilePalette.BgOled,
+                    ),
+                ) {
+                    Text("Pobierz", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { showAutoConfigDialog = false }) {
+                    Text("Anuluj", color = MobilePalette.TextSecondary)
+                }
+            },
+        )
     }
 
     // ── Manual Paste Dialog (.conf or VPS URI) ───────────────────────────────

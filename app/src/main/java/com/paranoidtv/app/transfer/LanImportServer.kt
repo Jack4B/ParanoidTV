@@ -282,7 +282,7 @@ class LanImportServer(
 <body>
 <div class="card">
   <h1>Paranoid<span>TV</span> — Import</h1>
-  <p class="sub">Wybierz plik <b>.conf</b> (Proton VPN / WireGuard / AmneziaWG) lub wklej konfigurację / link własnego VPS (<code>vless://</code>, <code>hy2://</code>, <code>ss://</code>). Transfer odbywa się wyłącznie w lokalnym Wi-Fi.</p>
+  <p class="sub">Wybierz plik <b>.conf</b> (Proton / WireGuard / AmneziaWG) albo wklej link <b>Auto-konfiguracji</b> (<code>paranoid://IP:8443/start.pconf#KOD</code>) lub link VPS (<code>vless://</code>, <code>hy2://</code>).</p>
   <label class="file-btn" for="fileInput">Wybierz plik .conf z telefonu</label>
   <input id="fileInput" type="file" accept=".conf,.wg,.txt,text/plain" onchange="loadFile(this)">
   <textarea id="cfg" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.2.0.2/32&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = ...:51820"></textarea>

@@ -23,7 +23,8 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Privacy-first: allowBackup="false" ensures encrypted keys and profiles never leave the device. -->
+    <!-- Privacy-first: allowBackup="false" ensures encrypted keys and profiles never leave the device.
+         usesCleartextTraffic="true" allows fetching AES-256-GCM encrypted .pconf bundles from self-hosted VPS by IP. -->
     <application
         android:name=".ParanoidApplication"
         android:allowBackup="false"
@@ -31,7 +32,8 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="false"
-        android:theme="@style/AppTheme">
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".ui.MainActivity"
@@ -61,6 +63,13 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/x-wireguard-config" />
+            </intent-filter>
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="paranoid" />
+                <data android:scheme="paranoids" />
             </intent-filter>
         </activity>
 

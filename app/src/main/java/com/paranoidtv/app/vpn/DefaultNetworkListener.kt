@@ -7,7 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import com.paranoidtv.app.ParanoidApplication
 import com.paranoidtv.app.privacy.MemoryLogStore
 import kotlinx.coroutines.CompletableDeferred
@@ -15,9 +15,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ObsoleteCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.actor
-import kotlinx.coroutines.runBlocking
 
+/**
+ * Monitor domyślnej sieci działający wyłącznie w tle (własny HandlerThread + Dispatchers.IO),
+ * dzięki czemu wywołania NetworkCallback i JNI libbox NIGDY nie blokują wątku głównego UI.
+ */
 object DefaultNetworkListener {
     private sealed class NetworkMessage {
         class Start(val key: Any, val listener: (Network?) -> Unit) : NetworkMessage()
@@ -30,10 +34,10 @@ object DefaultNetworkListener {
         class Lost(val network: Network) : NetworkMessage()
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @OptIn(ObsoleteCoroutinesApi::class)
-    private val networkActor = scope.actor<NetworkMessage> {
+    private val networkActor = scope.actor<NetworkMessage>(capacity = Channel.BUFFERED) {
         val listeners = mutableMapOf<Any, (Network?) -> Unit>()
         var network: Network? = null
         val pendingRequests = arrayListOf<NetworkMessage.Get>()
@@ -98,16 +102,16 @@ object DefaultNetworkListener {
     suspend fun stop(key: Any) = networkActor.send(NetworkMessage.Stop(key))
 
     private object Callback : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = runBlocking {
-            networkActor.send(NetworkMessage.Put(network))
+        override fun onAvailable(network: Network) {
+            networkActor.trySend(NetworkMessage.Put(network))
         }
 
-        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) = runBlocking {
-            networkActor.send(NetworkMessage.Update(network))
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            networkActor.trySend(NetworkMessage.Update(network))
         }
 
-        override fun onLost(network: Network) = runBlocking {
-            networkActor.send(NetworkMessage.Lost(network))
+        override fun onLost(network: Network) {
+            networkActor.trySend(NetworkMessage.Lost(network))
         }
     }
 
@@ -119,7 +123,10 @@ object DefaultNetworkListener {
         .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
         .build()
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val callbackHandler: Handler by lazy {
+        val ht = HandlerThread("paranoid-net-callback").apply { start() }
+        Handler(ht.looper)
+    }
 
     private fun register() {
         try {
@@ -129,16 +136,16 @@ object DefaultNetworkListener {
                     ParanoidApplication.connectivity.registerBestMatchingNetworkCallback(
                         request,
                         Callback,
-                        mainHandler,
+                        callbackHandler,
                     )
                 }
 
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
-                    ParanoidApplication.connectivity.requestNetwork(request, Callback, mainHandler)
+                    ParanoidApplication.connectivity.requestNetwork(request, Callback, callbackHandler)
                 }
 
                 else -> {
-                    ParanoidApplication.connectivity.registerDefaultNetworkCallback(Callback, mainHandler)
+                    ParanoidApplication.connectivity.registerDefaultNetworkCallback(Callback, callbackHandler)
                 }
             }
         } catch (e: Exception) {
