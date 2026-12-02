@@ -34,13 +34,13 @@ class AutoConfigBundleTest {
 
         val plain = JSONObject().apply {
             put("paranoid_bundle", 1)
-            put("name", "Pakiet Marian")
+            put("name", "Pakiet Testowy")
             put("default_mode", "chaining")
             put("default_doh", "cloudflare")
             put("default_mtu", 1280)
             put(
                 "vps_uri",
-                "vless://11111111-2222-3333-4444-555555555555@92.6.251.14:443?security=reality&sni=www.microsoft.com&pbk=TestPubKey&sid=ab12cd34&fp=chrome&flow=xtls-rprx-vision#Oracle-Reality",
+                "vless://11111111-2222-3333-4444-555555555555@203.0.113.10:443?security=reality&sni=www.youtube.com&pbk=TestPubKey&sid=ab12cd34&fp=chrome&flow=xtls-rprx-vision#Oracle-Reality",
             )
             put(
                 "profiles",
@@ -50,11 +50,11 @@ class AutoConfigBundleTest {
             )
         }.toString()
 
-        val encrypted = AutoConfigBundle.encryptEnvelope(plain, "MARIAN")
+        val encrypted = AutoConfigBundle.encryptEnvelope(plain, "TESTCODE")
         assertTrue(AutoConfigBundle.looksLikeBundleJson(encrypted))
 
-        val decoded = AutoConfigBundle.decodeBundle(encrypted, passphrase = "MARIAN").getOrThrow()
-        assertEquals("Pakiet Marian", decoded.name)
+        val decoded = AutoConfigBundle.decodeBundle(encrypted, passphrase = "TESTCODE").getOrThrow()
+        assertEquals("Pakiet Testowy", decoded.name)
         assertEquals(MaskingMode.CHAINING, decoded.defaultMode)
         assertEquals(DohProvider.CLOUDFLARE, decoded.defaultDoh)
         assertEquals(1280, decoded.defaultMtu)
@@ -69,8 +69,8 @@ class AutoConfigBundleTest {
 
     @Test
     fun slotFileNameIsDeterministicAndCaseInsensitive() {
-        val a = AutoConfigBundle.slotFileName("marian")
-        val b = AutoConfigBundle.slotFileName("  MARIAN ")
+        val a = AutoConfigBundle.slotFileName("testcode")
+        val b = AutoConfigBundle.slotFileName("  TESTCODE ")
         assertEquals(a, b)
         assertTrue(a.endsWith(".pconf"))
         assertEquals(22, a.length) // 16 hex + ".pconf"
@@ -78,8 +78,8 @@ class AutoConfigBundleTest {
 
     @Test
     fun parsesParanoidDeepLinkWithFragmentPassphrase() {
-        val target = AutoConfigBundle.parseTarget("paranoid://92.6.251.14:8443/abc.pconf#MARIAN").getOrThrow()
-        assertEquals("http://92.6.251.14:8443/abc.pconf", target.httpUrl)
-        assertEquals("MARIAN", target.passphrase)
+        val target = AutoConfigBundle.parseTarget("paranoid://203.0.113.10:8443/abc.pconf#TESTCODE").getOrThrow()
+        assertEquals("http://203.0.113.10:8443/abc.pconf", target.httpUrl)
+        assertEquals("TESTCODE", target.passphrase)
     }
 }

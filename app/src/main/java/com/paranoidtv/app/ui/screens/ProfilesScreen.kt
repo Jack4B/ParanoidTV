@@ -320,7 +320,7 @@ fun ProfilesScreen(
                         .focusRequester(qrButtonFocus),
                     icon = Icons.Default.AutoFixHigh,
                     title = "Auto-konfiguracja (Kod)",
-                    subtitle = "Wpisz kod dostępu (np. MARIAN) — pobierze profile i VPS",
+                    subtitle = "Wpisz kod dostępu — pobierze profile i VPS",
                     onClick = { showAutoConfigDialog = true },
                 )
                 Spacer(Modifier.height(10.dp))
@@ -411,7 +411,7 @@ fun ProfilesScreen(
             ) {
                 Text("Auto-konfiguracja (Kod)", color = ParanoidPalette.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "Wpisz kod dostępu (np. MARIAN). Aplikacja pobierze zaszyfrowane profile Proton i konfigurację VPS.",
+                    text = "Wpisz kod dostępu. Aplikacja pobierze zaszyfrowane profile i konfigurację VPS.",
                     color = ParanoidPalette.TextSecondary,
                     fontSize = 14.sp,
                 )
@@ -424,7 +424,7 @@ fun ProfilesScreen(
                     enabled = !busy,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("np. MARIAN", fontFamily = FontFamily.Monospace) },
+                    placeholder = { Text("Wpisz kod dostępu", fontFamily = FontFamily.Monospace) },
                     textStyle = androidx.compose.ui.text.TextStyle(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 18.sp,

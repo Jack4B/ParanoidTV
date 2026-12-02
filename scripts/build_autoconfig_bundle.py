@@ -10,7 +10,7 @@ w 100% kompatybilnym z `AutoConfigBundle.kt`:
 
 Przykład użycia:
   python scripts/build_autoconfig_bundle.py \
-    --code MARIAN \
+    --code MOJ-KOD \
     --name "Domowy Pakiet" \
     --vps "vless://..." \
     --mode chaining \
@@ -68,7 +68,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Buduje zaszyfrowany plik .pconf dla ParanoidTV / ParanoidVPN."
     )
-    parser.add_argument("--code", required=True, help="Kod dostępu (np. MARIAN)")
+    parser.add_argument("--code", required=True, help="Kod dostępu do pakietu")
     parser.add_argument("--name", default="Pakiet Startowy", help="Nazwa pakietu wyświetlana po imporcie")
     parser.add_argument("--vps", default="", help="Link vless://... (opcjonalnie)")
     parser.add_argument(

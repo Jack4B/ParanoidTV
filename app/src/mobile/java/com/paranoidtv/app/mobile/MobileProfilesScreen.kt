@@ -133,7 +133,7 @@ fun MobileProfilesScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // ── One-Tap Auto-Config by Access Code (e.g. MARIAN) ─────────────────
+        // ── One-Tap Auto-Config by Access Code ─────────────────────────────
         MobileTechCard(
             onClick = { showAutoConfigDialog = true },
             borderColor = MobilePalette.Cyan.copy(alpha = 0.6f),
@@ -163,7 +163,7 @@ fun MobileProfilesScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "Wpisz hasło (np. MARIAN), aby pobrać profile Proton + VLESS",
+                        text = "Wpisz kod dostępu, aby pobrać profile i konfigurację VPS",
                         color = MobilePalette.TextSecondary,
                         fontSize = 11.sp,
                     )
@@ -421,7 +421,7 @@ fun MobileProfilesScreen(
         }
     }
 
-    // ── Auto-Config by Access Code Dialog (e.g. MARIAN) ──────────────────────
+    // ── Auto-Config by Access Code Dialog ──────────────────────────────────
     if (showAutoConfigDialog) {
         val defaultServer = BuildConfig.AUTOCONFIG_BASE_URL
         var accessCode by remember { mutableStateOf("") }
@@ -439,7 +439,7 @@ fun MobileProfilesScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Wpisz kod dostępu otrzymany od administratora (np. MARIAN). Aplikacja pobierze zaszyfrowane profile Proton i VPS.",
+                        text = "Wpisz kod dostępu otrzymany od administratora. Aplikacja pobierze zaszyfrowane profile i konfigurację VPS.",
                         fontSize = 13.sp,
                     )
                     OutlinedTextField(
@@ -452,7 +452,7 @@ fun MobileProfilesScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Kod dostępu (hasło)") },
-                        placeholder = { Text("np. MARIAN", fontFamily = FontFamily.Monospace) },
+                        placeholder = { Text("Wpisz kod dostępu", fontFamily = FontFamily.Monospace) },
                         textStyle = androidx.compose.ui.text.TextStyle(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 16.sp,

@@ -37,7 +37,7 @@ object AutoConfigBundle {
     private const val MAX_BUNDLE_BYTES = 512 * 1024
 
     /**
-     * Deterministyczna, nieodgadywalna nazwa pliku na serwerze wyliczana z kodu dostępu (np. "MARIAN"):
+     * Deterministyczna, nieodgadywalna nazwa pliku na serwerze wyliczana z kodu dostępu:
      * sha256("paranoid-slot:" + CODE.uppercase())[:16] + ".pconf"
      */
     fun slotFileName(accessCode: String): String {
@@ -49,8 +49,8 @@ object AutoConfigBundle {
     }
 
     /**
-     * Pobiera zaszyfrowany pakiet konfiguracji po samym kodzie dostępu (np. "MARIAN")
-     * lub pełnym linku (`paranoid://IP:8443/plik.pconf#MARIAN`, `MARIAN@IP:8443`).
+     * Pobiera zaszyfrowany pakiet konfiguracji po samym kodzie dostępu
+     * lub pełnym linku (`paranoid://IP:8443/plik.pconf#KOD`, `KOD@IP:8443`).
      */
     fun fetchByAccessCode(
         codeOrLink: String,
@@ -58,7 +58,7 @@ object AutoConfigBundle {
     ): Result<String> {
         val input = codeOrLink.trim()
         if (input.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Wpisz kod dostępu (np. MARIAN)."))
+            return Result.failure(IllegalArgumentException("Wpisz kod dostępu."))
         }
 
         // 1. Pełny link paranoid://... lub http(s)://...
@@ -66,7 +66,7 @@ object AutoConfigBundle {
             return fetchAndImport(input)
         }
 
-        // 2. Skrót KOD@IP:PORT (np. MARIAN@IP:8443)
+        // 2. Skrót KOD@IP:PORT
         if (input.contains('@') && !input.contains(' ')) {
             val code = input.substringBefore('@').trim()
             val hostPart = input.substringAfter('@').trim().trimEnd('/')
@@ -75,7 +75,7 @@ object AutoConfigBundle {
             return fetchAndImport(url, passphrase = code.uppercase())
         }
 
-        // 3. Samo hasło / kod dostępu (np. MARIAN) → używa domyślnego lub podanego adresu serwera
+        // 3. Samo hasło / kod dostępu → używa domyślnego lub podanego adresu serwera
         val base = serverBaseUrlOverride?.trim()?.takeIf { it.isNotEmpty() }
             ?: BuildConfig.AUTOCONFIG_BASE_URL.trim()
         if (base.isEmpty()) {
