@@ -120,6 +120,7 @@ class WireGuardParserTest {
         assertEquals("Holandia", WireGuardParser.inferCountry("netherlands-amsterdam-02", emptyList()))
         assertEquals("Wielka Brytania", WireGuardParser.inferCountry("uk-london-14", emptyList()))
         assertEquals("Japonia", WireGuardParser.inferCountry("tokyo-JP-01", emptyList()))
+        assertEquals("Andora", WireGuardParser.inferCountry("wg-AD-32", emptyList()))
     }
 
     @Test

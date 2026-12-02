@@ -134,7 +134,16 @@ fun MobileDashboardScreen(
     val sniLabel = settings.vpsConfig?.sni
         ?.removePrefix("www.")
         ?.substringBefore('.')
-        ?.replaceFirstChar { it.uppercase() }
+        ?.let { raw ->
+            when (raw.lowercase()) {
+                "youtube" -> "YouTube"
+                "microsoft" -> "Microsoft"
+                "cloudflare" -> "Cloudflare"
+                "google" -> "Google"
+                "apple" -> "Apple"
+                else -> raw.replaceFirstChar { it.uppercase() }
+            }
+        }
         ?: "Reality"
 
     // 3-węzłowa / 2-węzłowa wizualna trasa dopasowana do aktywnego trybu
@@ -148,7 +157,7 @@ fun MobileDashboardScreen(
                     RouteHopNode("Oracle VPS", sniLabel, active = true),
                     RouteHopNode(exitTitle, exitSub, active = true),
                 ),
-                listOf("TLS 1.3", "WG"),
+                listOf("TLS1.3", "WG"),
             )
 
             MaskingMode.VLESS_REALITY -> Pair(

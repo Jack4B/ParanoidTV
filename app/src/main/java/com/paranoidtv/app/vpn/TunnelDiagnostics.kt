@@ -9,8 +9,6 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
 
 /**
  * Wbudowany test poprawności działania VPN / Chaining / Maskowania / IPv6 / DNS / Push.
@@ -219,25 +217,50 @@ object TunnelDiagnostics {
     }.getOrNull()
 
     /**
-     * Mierzy rzeczywiste opóźnienie end-to-end (pełny TLS handshake z serwerem docelowym za tunelem,
-     * a nie lokalny SYN-ACK do `tun-in` sing-boxa).
+     * Mierzy dokładny, pojedynczy czas odpowiedzi sieciowej (1× RTT) przez cały tunel VPN
+     * bez narzutu lokalnego TUN SYN-ACK (7 ms) i bez narzutu kryptografii TLS handshake (~2× RTT + CPU).
+     * Otwiera lekki socket HTTP/1.1 keep-alive do `1.1.1.1:80`, wykonuje rozgrzewkę TCP (`HEAD /cdn-cgi/trace`),
+     * a następnie mierzy dokładnie 1 pełny obieg pakietu `HEAD /cdn-cgi/trace` -> `HTTP/1.1` na już otwartym łączu.
      */
     fun measureEndToEndTlsRttMs(): Int? {
-        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-        val targets = listOf("1.1.1.1" to 443, "9.9.9.9" to 443)
+        val targets = listOf("1.1.1.1" to 80, "1.0.0.1" to 80)
+        val reqBytes = "HEAD /cdn-cgi/trace HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: keep-alive\r\n\r\n"
+            .toByteArray(Charsets.US_ASCII)
+
         for ((host, port) in targets) {
             val ms = runCatching {
-                val startNs = System.nanoTime()
-                (factory.createSocket() as SSLSocket).use { ssl ->
-                    ssl.soTimeout = 3_500
-                    ssl.connect(java.net.InetSocketAddress(host, port), 3_500)
-                    ssl.startHandshake()
+                java.net.Socket().use { sock ->
+                    sock.tcpNoDelay = true
+                    sock.soTimeout = 3_500
+                    sock.connect(java.net.InetSocketAddress(host, port), 3_500)
+                    val out = sock.getOutputStream()
+                    val inp = sock.getInputStream().bufferedReader(Charsets.US_ASCII)
+
+                    // 1. Rozgrzewka połączenia przez pełną ścieżkę VPN (otwiera strumień aż do Cloudflare)
+                    out.write(reqBytes)
+                    out.flush()
+                    if (!drainHttpHeaders(inp)) return@runCatching null
+
+                    // 2. Pomiar czystego, pojedynczego 1× RTT bez narzutu TLS/TCP handshake
+                    val startNs = System.nanoTime()
+                    out.write(reqBytes)
+                    out.flush()
+                    if (!drainHttpHeaders(inp)) return@runCatching null
+                    ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
                 }
-                ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
             }.getOrNull()
             if (ms != null) return ms
         }
         return null
+    }
+
+    private fun drainHttpHeaders(reader: java.io.BufferedReader): Boolean {
+        val statusLine = reader.readLine() ?: return false
+        if (!statusLine.startsWith("HTTP/")) return false
+        while (true) {
+            val line = reader.readLine() ?: return false
+            if (line.isEmpty()) return true
+        }
     }
 
     /**
