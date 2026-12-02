@@ -27,11 +27,12 @@ echo " ParanoidTV — Instalator VLESS + Reality (sing-box) dla OCI VPS "
 echo " Architektura: $(uname -m) | SNI: ${SNI} | Port: ${PORT}/TCP"
 echo "================================================================"
 
-echo "[1/6] Aktualizacja pakietów i instalacja narzędzi (bez interaktywnych pytań)..."
+echo "[1/6] Aktualizacja pakietów i instalacja narzędzi..."
 apt-get update -qq
-echo iptables-persistent iptables-persistent/autosave_v4 boolean true | debconf-set-selections
-echo iptables-persistent iptables-persistent/autosave_v6 boolean true | debconf-set-selections
-apt-get install -y -qq curl jq ufw iptables-persistent vnstat qrencode ca-certificates gnupg
+# Uwaga: na Ubuntu 24.04 Minimal (OCI) iptables-persistent potrafi kolidować z ufw/nftables,
+# dlatego instalujemy czysty zestaw narzędzi bez iptables-persistent.
+apt-get install -y curl jq ca-certificates gnupg vnstat qrencode
+apt-get install -y ufw || true
 
 echo "[2/6] Optymalizacja sieciowa: TCP BBR + kolejkowanie fq..."
 cat <<'EOF' > /etc/sysctl.d/99-paranoid-vpn-tuning.conf
@@ -43,18 +44,28 @@ net.core.wmem_max=16777216
 EOF
 sysctl --system >/dev/null
 
-echo "[3/6] Czyszczenie domyślnej reguły REJECT Oracle Cloud i konfiguracja UFW..."
+echo "[3/6] Czyszczenie domyślnej reguły REJECT Oracle Cloud i otwieranie portów..."
 while iptables -D INPUT -j REJECT --reject-with icmp-host-prohibited 2>/dev/null; do :; done
 while iptables -D FORWARD -j REJECT --reject-with icmp-host-prohibited 2>/dev/null; do :; done
 if [ -f /etc/iptables/rules.v4 ]; then
     sed -i '/--reject-with icmp-host-prohibited/d' /etc/iptables/rules.v4 || true
 fi
-netfilter-persistent save >/dev/null 2>&1 || true
 
-ufw allow 22/tcp >/dev/null
-ufw allow "${PORT}/tcp" >/dev/null
-ufw allow "${PORT}/udp" >/dev/null
-ufw --force enable >/dev/null
+if command -v ufw >/dev/null 2>&1; then
+    ufw allow 22/tcp >/dev/null
+    ufw allow "${PORT}/tcp" >/dev/null
+    ufw allow "${PORT}/udp" >/dev/null
+    ufw --force enable >/dev/null
+else
+    iptables -C INPUT -p tcp --dport 22 -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport 22 -j ACCEPT
+    iptables -C INPUT -p tcp --dport "${PORT}" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "${PORT}" -j ACCEPT
+    iptables -C INPUT -p udp --dport "${PORT}" -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport "${PORT}" -j ACCEPT
+    if command -v netfilter-persistent >/dev/null 2>&1; then
+        netfilter-persistent save >/dev/null 2>&1 || true
+    elif [ -d /etc/iptables ]; then
+        iptables-save > /etc/iptables/rules.v4 || true
+    fi
+fi
 
 echo "[4/6] Instalacja oficjalnego pakietu sing-box (SagerNet APT)..."
 mkdir -p /etc/apt/keyrings
