@@ -1,19 +1,20 @@
 package com.paranoidtv.app.vpn
 
 import android.content.Context
+import com.paranoidtv.app.model.CountryCatalog
 import com.paranoidtv.app.model.MaskingMode
 import com.paranoidtv.app.storage.ParanoidSettingsState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
-import java.net.Inet6Address
-import java.net.InetSocketAddress
-import java.net.Socket
+import java.net.InetAddress
 import java.net.URL
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 /**
- * Wbudowany test poprawności działania VPN / Chaining / Maskowania / IPv6 / Push.
- * Działa lokalnie na żądanie użytkownika — zero telemetrii i zero zapisów na dysk.
+ * Wbudowany test poprawności działania VPN / Chaining / Maskowania / IPv6 / DNS / Push.
+ * Działa wyłącznie na żądanie użytkownika — zero telemetrii i zero zapisów na dysk.
  */
 object TunnelDiagnostics {
 
@@ -60,9 +61,10 @@ object TunnelDiagnostics {
             val maskedIp = maskIpForPrivacy(exitIp)
             val isChaining = settings.maskingMode == MaskingMode.CHAINING
             val escapedVps = !vpsHost.isNullOrBlank() && exitIp != vpsHost
+            val flag = exitLoc?.takeIf { it.length == 2 }?.let { CountryCatalog.isoToFlagEmoji(it) } ?: ""
             val detail = buildString {
-                append("IP wyjściowe: $maskedIp")
-                if (!exitLoc.isNullOrBlank()) append(" ($exitLoc)")
+                append("IP: $maskedIp")
+                if (!exitLoc.isNullOrBlank()) append(" $flag $exitLoc")
                 if (isChaining && escapedVps) append(" • inne niż VPS ✓")
                 if (!traceTls.isNullOrBlank()) append(" • $traceTls")
             }
@@ -80,13 +82,16 @@ object TunnelDiagnostics {
             )
         }
 
-        // 2. Opóźnienie TCP RTT przez aktywny tunel
-        val pingMs = if (isRunning) measureTcpPingMs() else null
+        // 2. Prawdziwe opóźnienie end-to-end (pełny TLS handshake przez cały tunel, nie lokalny SYN TUN!)
+        val pingMs = if (isRunning) measureEndToEndTlsRttMs() else null
+        if (pingMs != null && isRunning) {
+            TunnelStateHolder.update { it.copy(pingMs = pingMs) }
+        }
         items += when {
             !isRunning -> CheckItem("Opóźnienie (Ping)", "Wymaga aktywnego tunelu", CheckStatus.WARN)
-            pingMs == null -> CheckItem("Opóźnienie (Ping)", "Przekroczono limit czasu (brak przejścia TCP)", CheckStatus.FAIL)
-            pingMs < 80 -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — bardzo dobre", CheckStatus.PASS)
-            pingMs < 160 -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — dobre", CheckStatus.PASS)
+            pingMs == null -> CheckItem("Opóźnienie (Ping)", "Przekroczono limit czasu (brak przejścia TLS)", CheckStatus.FAIL)
+            pingMs < 90 -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — bardzo dobre (end-to-end)", CheckStatus.PASS)
+            pingMs < 180 -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — dobre (end-to-end)", CheckStatus.PASS)
             else -> CheckItem("Opóźnienie (Ping)", "$pingMs ms — podwyższone", CheckStatus.WARN)
         }
 
@@ -125,18 +130,18 @@ object TunnelDiagnostics {
             )
         }
 
-        // 4. Test wycieku IPv6
-        val ipv6Reachable = probeIpv6Reachable()
+        // 4. Prawdziwy test wycieku IPv6 (pełne zapytanie HTTPS IPv6 — nie samo Socket.connect() do lokalnego TUN!)
+        val ipv6Leaking = probeRealIpv6HttpLeak()
         items += when {
-            settings.blockIpv6 && !ipv6Reachable -> CheckItem(
+            settings.blockIpv6 && !ipv6Leaking -> CheckItem(
                 title = "Ochrona przed wyciekiem IPv6",
-                detail = "Ruch IPv6 zablokowany (zero wycieku)",
+                detail = "Ruch IPv6 odrzucony (zero wycieku poza tunel)",
                 status = CheckStatus.PASS,
             )
 
-            settings.blockIpv6 && ipv6Reachable -> CheckItem(
+            settings.blockIpv6 && ipv6Leaking -> CheckItem(
                 title = "Ochrona przed wyciekiem IPv6",
-                detail = "Wykryto przejście IPv6 mimo włączonej blokady!",
+                detail = "Wykryto realną odpowiedź HTTPS po IPv6 mimo blokady!",
                 status = CheckStatus.FAIL,
             )
 
@@ -147,11 +152,16 @@ object TunnelDiagnostics {
             )
         }
 
-        // 5. DNS DoH + Kill Switch
+        // 5. DNS DoH + Kill Switch (z realnym testem rezolucji DNS przez tunel)
+        val dnsOk = !isRunning || probeDnsResolution()
         items += CheckItem(
             title = "DNS DoH + Kill Switch",
-            detail = "${settings.dohProvider.displayName} (${settings.dohProvider.host}) • Kill Switch: ${if (settings.killSwitchEnabled) "Wł." else "Wył."}",
-            status = if (settings.killSwitchEnabled) CheckStatus.PASS else CheckStatus.WARN,
+            detail = "${settings.dohProvider.displayName} (${settings.dohProvider.host})${if (isRunning && dnsOk) " ✓" else ""} • Kill Switch: ${if (settings.killSwitchEnabled) "Wł." else "Wył."}",
+            status = when {
+                isRunning && !dnsOk -> CheckStatus.FAIL
+                settings.killSwitchEnabled -> CheckStatus.PASS
+                else -> CheckStatus.WARN
+            },
         )
 
         // 6. Praca w tle i powiadomienia Push (Xiaomi / Android Doze)
@@ -188,6 +198,9 @@ object TunnelDiagnostics {
             requestMethod = "GET"
             connectTimeout = 4_500
             readTimeout = 4_500
+            useCaches = false
+            setRequestProperty("Cache-Control", "no-store")
+            setRequestProperty("Connection", "close")
             setRequestProperty("User-Agent", "ParanoidVPN-Diag/1")
         }
         try {
@@ -205,23 +218,49 @@ object TunnelDiagnostics {
         }
     }.getOrNull()
 
-    private fun measureTcpPingMs(): Int? {
+    /**
+     * Mierzy rzeczywiste opóźnienie end-to-end (pełny TLS handshake z serwerem docelowym za tunelem,
+     * a nie lokalny SYN-ACK do `tun-in` sing-boxa).
+     */
+    fun measureEndToEndTlsRttMs(): Int? {
+        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
         val targets = listOf("1.1.1.1" to 443, "9.9.9.9" to 443)
         for ((host, port) in targets) {
             val ms = runCatching {
-                val start = System.nanoTime()
-                Socket().use { it.connect(InetSocketAddress(host, port), 3_000) }
-                ((System.nanoTime() - start) / 1_000_000L).toInt().coerceAtLeast(1)
+                val startNs = System.nanoTime()
+                (factory.createSocket() as SSLSocket).use { ssl ->
+                    ssl.soTimeout = 3_500
+                    ssl.connect(java.net.InetSocketAddress(host, port), 3_500)
+                    ssl.startHandshake()
+                }
+                ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
             }.getOrNull()
             if (ms != null) return ms
         }
         return null
     }
 
-    private fun probeIpv6Reachable(): Boolean = runCatching {
-        val addr = Inet6Address.getByName("2606:4700:4700::1111")
-        Socket().use { it.connect(InetSocketAddress(addr, 443), 1_200) }
-        true
+    /**
+     * Zwraca true WYŁĄCZNIE wtedy, gdy serwer IPv6 realnie odpowie (HTTP 200) po pełnym TLS handshake.
+     * Dzięki temu lokalny stos TUN `mixed` z regułą `ip_version: 6 -> reject` nie wywołuje fałszywych alarmów.
+     */
+    private fun probeRealIpv6HttpLeak(): Boolean = runCatching {
+        val conn = (URL("https://[2606:4700:4700::1111]/cdn-cgi/trace").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 1_800
+            readTimeout = 1_800
+            useCaches = false
+            setRequestProperty("Connection", "close")
+        }
+        try {
+            conn.responseCode in 200..299
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(false)
+
+    private fun probeDnsResolution(): Boolean = runCatching {
+        InetAddress.getByName("one.one.one.one").hostAddress?.isNotBlank() == true
     }.getOrDefault(false)
 
     private fun maskIpForPrivacy(ip: String): String {

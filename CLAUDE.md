@@ -61,7 +61,9 @@
   - Naprawiono regresję streamingu z `v0.4.0`: zastąpiono ręczne `setUnderlyingNetworks(arrayOf(net))` bezpiecznym `setUnderlyingNetworks(null)` (wyeliminowano wiązanie przestarzałego lub VPN-owego `tun0`), usunięto `addDisallowedApplication(packageName)` (przywrócono realny pomiar ping/diagnostyki przez tunel) oraz odfiltrowano `TRANSPORT_VPN` w `DefaultNetworkMonitor`.
   - Wdrożono 1:1 zaakceptowane makiety **Precision Obsidian** (`MobileComponents`, `MobileDashboardScreen`, `MobileProfilesScreen`, `MobileSettingsScreen`): żywa 3-węzłowa ścieżka Chaining (`Telefon → Oracle VPS → Kraj`), pełnoszerokościowy przycisk zasilania, 4-kolumnowa matryca diod LED, pływający dolny dock oraz subtelna górna aura statusu.
   - Dodano automatyczną **deduplikację profili** w `SecureStorage` (aktualizacja w miejscu po `publicKey` / `endpoint` / nazwie bazowej + automatyczne czyszczenie historycznych duplikatów `2× Polska` przy starcie).
-  - Dodano 6-punktowy wbudowany **Test poprawności działania (`TunnelDiagnostics`)**: sprawdza IP wyjściowe i kraj (Cloudflare trace), ping TCP RTT, maskowanie Anti-DPI/SNI, wyciek IPv6, DNS DoH + Kill Switch oraz pracę w tle / Push.
+- [x] **Etap 18 (`v0.5.1` — realne sondy TLS/IPv6 + animowany puls trasy + ręczny sprawdzacz aktualizacji):**
+  - Naprawiono fałszywy alarm testu IPv6 (pełne zapytanie HTTPS IPv6 zamiast gołego `Socket.connect()` do lokalnego `tun-in` sing-boxa) oraz zastąpiono lokalny ping `7 ms` prawdziwym pomiarem end-to-end TLS handshake przez cały tunel (`TunnelDiagnostics.measureEndToEndTlsRttMs()` — także na dashboardzie TV i Mobile) + dodano live test rezolucji DNS DoH i flagę wykrytego kraju wyjściowego.
+  - Dodano płynną animację impulsu światła przesuwającego się wzdłuż aktywnej 3-węzłowej ścieżki Chaining w `MobileRouteTraceBar` oraz ręczny, 1-klikowy przycisk **Sprawdź aktualizacje** w `Opcjach` (zero telemetrii, uruchamiany wyłącznie ręcznie, pobiera bezpośrednio podpisane `ParanoidVPN-vX.Y.Z-mobile.apk`).
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -81,4 +83,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–17 ukończone — Precision Obsidian UI/UX, naprawa streamingu z v0.4.0, deduplikacja profili i wbudowany Test VPN, wydanie `v0.5.0`)*
+*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–18 ukończone — realne sondy end-to-end TLS/IPv6, animowany puls trasy i ręczny updater w `Opcjach`, wydanie `v0.5.1`)*

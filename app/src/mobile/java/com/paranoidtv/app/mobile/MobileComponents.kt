@@ -1,5 +1,11 @@
 package com.paranoidtv.app.mobile
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -24,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -198,6 +205,22 @@ fun MobileRouteTraceBar(
         else -> MobilePalette.TextMuted
     }
 
+    val pulseProgress: Float = if (isConnected || isConnecting) {
+        val transition = rememberInfiniteTransition(label = "routePulse")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (isConnected) 2200 else 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "pulsePos",
+        )
+        value
+    } else {
+        -1f
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -210,6 +233,7 @@ fun MobileRouteTraceBar(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val totalEdges = (nodes.size - 1).coerceAtLeast(1)
             nodes.forEachIndexed { idx, node ->
                 val nodeColor = when {
                     isConnected && node.active -> MobilePalette.EmeraldSoft
@@ -252,6 +276,13 @@ fun MobileRouteTraceBar(
 
                 if (idx < nodes.lastIndex) {
                     val edgeText = edgeLabels.getOrNull(idx).orEmpty()
+                    val segStart = idx.toFloat() / totalEdges
+                    val segEnd = (idx + 1).toFloat() / totalEdges
+                    val localProgress = if (pulseProgress in segStart..segEnd) {
+                        (pulseProgress - segStart) / (segEnd - segStart)
+                    } else {
+                        -1f
+                    }
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -269,12 +300,33 @@ fun MobileRouteTraceBar(
                             )
                             Spacer(Modifier.height(3.dp))
                         }
-                        Box(
+                        Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(2.dp)
-                                .background(lineColor),
-                        )
+                                .height(8.dp),
+                        ) {
+                            val cy = size.height / 2f
+                            drawLine(
+                                color = lineColor.copy(alpha = if (isConnected) 0.55f else 1f),
+                                start = Offset(0f, cy),
+                                end = Offset(size.width, cy),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                            if (localProgress in 0f..1f) {
+                                val px = size.width * localProgress
+                                drawCircle(
+                                    color = labelColor.copy(alpha = 0.28f),
+                                    radius = 5.dp.toPx(),
+                                    center = Offset(px, cy),
+                                )
+                                drawCircle(
+                                    color = labelColor,
+                                    radius = 2.6.dp.toPx(),
+                                    center = Offset(px, cy),
+                                )
+                            }
+                        }
                     }
                 }
             }

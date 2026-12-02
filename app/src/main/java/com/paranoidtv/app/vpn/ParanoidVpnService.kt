@@ -490,29 +490,11 @@ class ParanoidVpnService :
 
     private fun triggerUrlTest() {
         if (TunnelStateHolder.current.status != TunnelStatus.STARTED) return
-        // Direct IPv4 TCP RTT probe through the active VPN TUN (fast, reliable, zero urltest overhead)
-        val probeMs = measureTunnelTcpRttMs()
+        // Real end-to-end TLS handshake RTT through the full VPN tunnel (Oracle -> Proton -> 1.1.1.1)
+        val probeMs = TunnelDiagnostics.measureEndToEndTlsRttMs()
         if (probeMs != null && TunnelStateHolder.current.status == TunnelStatus.STARTED) {
             TunnelStateHolder.update { it.copy(pingMs = probeMs) }
         }
-    }
-
-    private fun measureTunnelTcpRttMs(): Int? {
-        val targets = listOf(
-            "1.1.1.1" to 443,
-            "9.9.9.9" to 443,
-        )
-        for ((host, port) in targets) {
-            val rtt = runCatching {
-                val startNs = System.nanoTime()
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress(host, port), 3500)
-                }
-                ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
-            }.getOrNull()
-            if (rtt != null) return rtt
-        }
-        return null
     }
 
     private fun startTelemetryClient() {
