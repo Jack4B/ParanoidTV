@@ -53,7 +53,8 @@
 - [x] **Etap 13 (`v0.3.0` — naprawa zawieszania UI mobilnego + Auto-Konfiguracja po kodzie dostępu):**
   - Wyeliminowano zamrażanie aplikacji na Androidzie 15: przeniesiono `ConnectivityManager.NetworkCallback` w `DefaultNetworkListener` na dedykowany `HandlerThread` z nieblokującym `trySend` na `Dispatchers.IO`, przeniesiono zapis `EncryptedSharedPreferences` w `SecureStorage` na wątek w tle oraz usunięto zbyt restrykcyjną blokadę `Lifecycle.State.RESUMED` i długi 700 ms crossfade w `MobileNavigation`.
   - Dodano jedno-klikową **Auto-Konfigurację** (`AutoConfigBundle`) po samym kodzie dostępu lub linku `paranoid://`: pobieranie zaszyfrowanego **AES-256-GCM** (PBKDF2-HMAC-SHA256, 100 000 iteracji) pakietu `.pconf` (wiele profili Proton WireGuard + `vless://` + domyślny tryb `Chaining`), deterministyczne nieodgadywalne nazwy plików (`sha256[:16].pconf`), zero logów po stronie serwera (`scripts/oracle_autoconfig_setup.sh`) i generator pakietów (`scripts/build_autoconfig_bundle.py`), adres serwera wstrzykiwany z sekretu CI `AUTOCONFIG_BASE_URL` (zero wycieków IP w repozytorium).
-- [x] **Etap 14 (`v0.3.1` — nazwy profili jako kraje + flagi dla 50+ państw):** dodano wspólny katalog `CountryCatalog` (55+ państw: ISO-2 + polskie/angielskie nazwy + flagi emoji), wyczyszczono nazwy profili w całym UI TV i Mobile do samej nazwy państwa + flagi (np. `🇵🇱 Polska`, `🇩🇪 Niemcy`, z automatycznym numerowaniem `#1/#2` tylko przy wielu serwerach z tego samego kraju) — działa automatycznie również wstecznie dla już zaimportowanych profili.
+- [x] **Etap 14 (`v0.3.1`–`v0.3.2` — nazwy profili jako kraje + flagi dla 55+ państw + czyste pola kodu dostępu):** dodano wspólny katalog `CountryCatalog` (55+ państw: ISO-2 + polskie/angielskie nazwy + flagi emoji), wyczyszczono nazwy profili w całym UI TV i Mobile do samej nazwy państwa + flagi (np. `🇵🇱 Polska`, `🇩🇪 Niemcy`, z automatycznym numerowaniem `#1/#2` tylko przy wielu serwerach z tego samego kraju) oraz usunięto przykładową podpowiedź kodu dostępu z UI.
+- [x] **Etap 15 (`v0.3.3` — stały certyfikat podpisywania Release APK w GitHub Actions):** wygenerowano stały klucz RSA-4096 PKCS12 (`paranoid-release.keystore`, ważny 10 000 dni) zapisany w sekretach GitHub (`KEYSTORE_BASE64`, `KEYSTORE_PASS`, `ALIAS_NAME`, `ALIAS_PASS`) i podpięto automatyczne podpisywanie wydań w `.github/workflows/ci.yml` — od `v0.3.3` aktualizacje APK instalują się bezpośrednio bez odinstalowywania i utraty profili.
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -73,4 +74,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–14 ukończone — nazwy profili jako kraje + flagi 55+ państw w TV i Mobile, wydanie `v0.3.1`)*
+*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–15 ukończone — stały klucz podpisywania Release APK w GitHub Actions, bezproblemowe aktualizacje od `v0.3.3`)*

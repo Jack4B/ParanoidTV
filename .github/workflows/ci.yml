@@ -90,9 +90,26 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Prepare Android release signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "${KEYSTORE_BASE64}" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/paranoid-release.keystore"
+            printf '%s' "${KEYSTORE_BASE64}" | base64 -d > "${KEYSTORE_PATH}"
+            chmod 600 "${KEYSTORE_PATH}"
+            echo "KEYSTORE_FILE=${KEYSTORE_PATH}" >> "${GITHUB_ENV}"
+            echo "[OK] Release keystore decoded for permanent APK signing."
+          else
+            echo "[INFO] KEYSTORE_BASE64 secret not set — using ephemeral debug signing."
+          fi
+
       - name: Run unit tests & build native TV + Mobile Release & Debug APKs
         env:
           AUTOCONFIG_BASE_URL: ${{ secrets.AUTOCONFIG_BASE_URL }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          ALIAS_NAME: ${{ secrets.ALIAS_NAME }}
+          ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
         run: ./gradlew testTvDebugUnitTest testMobileDebugUnitTest assembleTvRelease assembleMobileRelease assembleTvDebug assembleMobileDebug --no-daemon
 
       - name: Verify native libbox.so & APK signatures
