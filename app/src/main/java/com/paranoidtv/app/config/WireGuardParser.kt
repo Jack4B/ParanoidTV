@@ -1,6 +1,7 @@
 package com.paranoidtv.app.config
 
 import com.paranoidtv.app.model.AmneziaParams
+import com.paranoidtv.app.model.CountryCatalog
 import com.paranoidtv.app.model.WireGuardProfile
 import java.util.Base64
 import java.util.UUID
@@ -10,33 +11,6 @@ import java.util.UUID
  * Bez zależności od Android framework — w pełni testowalny jednostkowo na JVM.
  */
 object WireGuardParser {
-
-    private val COUNTRY_NAMES = mapOf(
-        "PL" to "Polska",
-        "CH" to "Szwajcaria",
-        "DE" to "Niemcy",
-        "NL" to "Holandia",
-        "SE" to "Szwecja",
-        "IS" to "Islandia",
-        "NO" to "Norwegia",
-        "DK" to "Dania",
-        "FI" to "Finlandia",
-        "AT" to "Austria",
-        "CZ" to "Czechy",
-        "FR" to "Francja",
-        "UK" to "Wielka Brytania",
-        "GB" to "Wielka Brytania",
-        "ES" to "Hiszpania",
-        "IT" to "Włochy",
-        "US" to "USA",
-        "CA" to "Kanada",
-        "JP" to "Japonia",
-        "SG" to "Singapur",
-        "RO" to "Rumunia",
-        "LU" to "Luksemburg",
-        "BE" to "Belgia",
-        "IE" to "Irlandia",
-    )
 
     fun looksLikeWireGuardConf(text: String): Boolean {
         return text.contains("[Interface]", ignoreCase = true) &&
@@ -252,17 +226,6 @@ object WireGuardParser {
     }
 
     internal fun inferCountry(name: String, comments: List<String>): String {
-        val haystack = (listOf(name) + comments).joinToString(" ")
-        // Match ISO-2 codes like "PL-FREE#1", "wg-DE-539", "polska-PL-267", "Proton CH #1"
-        val codeMatch = Regex("""(?i)(?<![A-Za-z])([A-Z]{2})(?![A-Za-z])""").findAll(haystack)
-        for (m in codeMatch) {
-            val code = m.groupValues[1].uppercase()
-            COUNTRY_NAMES[code]?.let { return it }
-        }
-        // Full country name fallback
-        COUNTRY_NAMES.values.distinct().forEach { polishName ->
-            if (haystack.contains(polishName, ignoreCase = true)) return polishName
-        }
-        return "Własny serwer"
+        return CountryCatalog.inferCountry(name, comments)
     }
 }

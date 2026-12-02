@@ -51,6 +51,37 @@ data class WireGuardProfile(
 ) {
     val endpointDisplay: String get() = "$endpointHost:$endpointPort"
 
+    /** Rozpoznany kraj (działa również wstecznie dla wcześniej zapisanych profili). */
+    val resolvedCountry: String
+        get() = if (country.isNotBlank() && country != CountryCatalog.UNKNOWN_COUNTRY) {
+            country
+        } else {
+            CountryCatalog.inferCountry(name)
+        }
+
+    /** Czysta nazwa wyświetlana w UI — sam kraj (np. "Polska", "Niemcy"), fallback na nazwę pliku. */
+    val displayName: String
+        get() = resolvedCountry.takeIf { it != CountryCatalog.UNKNOWN_COUNTRY } ?: name
+
+    /** Flaga emoji odpowiadająca krajowi profilu (np. 🇵🇱, 🇩🇪, 🇨🇭). */
+    val flagEmoji: String
+        get() = CountryCatalog.flagForCountry(resolvedCountry, fallbackHint = name)
+
+    /** Nazwa profilu z flagą, np. "🇵🇱 Polska". */
+    val displayNameWithFlag: String
+        get() = "$flagEmoji $displayName"
+
+    /**
+     * Gdy na liście jest wiele profili z tego samego kraju (np. dwa serwery w Polsce),
+     * dopisuje dyskretny numer ("Polska #1", "Polska #2"); przy jednym serwerze pokazuje samo "Polska".
+     */
+    fun displayLabelIn(allProfiles: List<WireGuardProfile>): String {
+        val sameCountry = allProfiles.filter { it.displayName == displayName }
+        if (sameCountry.size <= 1) return displayName
+        val idx = sameCountry.indexOfFirst { it.id == id }
+        return if (idx >= 0) "$displayName #${idx + 1}" else displayName
+    }
+
     fun ipv4Address(): String =
         addresses.firstOrNull { !it.contains(':') }?.substringBefore('/') ?: "10.2.0.2"
 

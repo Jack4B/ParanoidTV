@@ -1,0 +1,132 @@
+package com.paranoidtv.app.model
+
+/**
+ * Katalog państw VPN (kod ISO-2 -> polska nazwa + flaga emoji + aliasy angielskie/polskie).
+ * Zapewnia automatyczne rozpoznawanie ponad 50 państw przy imporcie dowolnych plików `.conf`.
+ */
+object CountryCatalog {
+
+    const val UNKNOWN_COUNTRY = "Własny serwer"
+    const val FALLBACK_FLAG = "🌐"
+
+    data class Entry(
+        val iso2: String,
+        val polishName: String,
+        val aliases: List<String> = emptyList(),
+    ) {
+        val flag: String get() = isoToFlagEmoji(iso2)
+    }
+
+    private val ENTRIES: List<Entry> = listOf(
+        Entry("PL", "Polska", listOf("poland", "warsaw", "warszawa")),
+        Entry("DE", "Niemcy", listOf("germany", "deutschland", "frankfurt", "berlin", "munich")),
+        Entry("CH", "Szwajcaria", listOf("switzerland", "schweiz", "zurich", "geneva")),
+        Entry("NL", "Holandia", listOf("netherlands", "holland", "amsterdam")),
+        Entry("SE", "Szwecja", listOf("sweden", "sverige", "stockholm")),
+        Entry("IS", "Islandia", listOf("iceland", "reykjavik")),
+        Entry("NO", "Norwegia", listOf("norway", "oslo")),
+        Entry("DK", "Dania", listOf("denmark", "copenhagen")),
+        Entry("FI", "Finlandia", listOf("finland", "helsinki")),
+        Entry("AT", "Austria", listOf("vienna", "wien")),
+        Entry("CZ", "Czechy", listOf("czech", "czechia", "prague", "praga")),
+        Entry("SK", "Słowacja", listOf("slovakia", "bratislava")),
+        Entry("FR", "Francja", listOf("france", "paris", "paryz")),
+        Entry("GB", "Wielka Brytania", listOf("uk", "united kingdom", "britain", "england", "london", "londyn")),
+        Entry("ES", "Hiszpania", listOf("spain", "espana", "madrid", "barcelona")),
+        Entry("IT", "Włochy", listOf("italy", "italia", "milan", "rome")),
+        Entry("PT", "Portugalia", listOf("portugal", "lisbon")),
+        Entry("US", "USA", listOf("united states", "america", "new york", "miami", "los angeles")),
+        Entry("CA", "Kanada", listOf("canada", "toronto", "montreal", "vancouver")),
+        Entry("JP", "Japonia", listOf("japan", "tokyo")),
+        Entry("SG", "Singapur", listOf("singapore")),
+        Entry("AU", "Australia", listOf("sydney", "melbourne")),
+        Entry("NZ", "Nowa Zelandia", listOf("new zealand", "auckland")),
+        Entry("RO", "Rumunia", listOf("romania", "bucharest")),
+        Entry("BG", "Bułgaria", listOf("bulgaria", "sofia")),
+        Entry("HU", "Węgry", listOf("hungary", "budapest")),
+        Entry("HR", "Chorwacja", listOf("croatia", "zagreb")),
+        Entry("SI", "Słowenia", listOf("slovenia", "ljubljana")),
+        Entry("LT", "Litwa", listOf("lithuania", "vilnius")),
+        Entry("LV", "Łotwa", listOf("latvia", "riga")),
+        Entry("EE", "Estonia", listOf("tallinn")),
+        Entry("GR", "Grecja", listOf("greece", "athens")),
+        Entry("UA", "Ukraina", listOf("ukraine", "kyiv", "kiev")),
+        Entry("MD", "Mołdawia", listOf("moldova", "chisinau")),
+        Entry("RS", "Serbia", listOf("belgrade")),
+        Entry("BA", "Bośnia i Hercegowina", listOf("bosnia", "sarajevo")),
+        Entry("MK", "Macedonia Północna", listOf("macedonia", "skopje")),
+        Entry("AL", "Albania", listOf("tirana")),
+        Entry("ME", "Czarnogóra", listOf("montenegro")),
+        Entry("TR", "Turcja", listOf("turkey", "turkiye", "istanbul")),
+        Entry("LU", "Luksemburg", listOf("luxembourg")),
+        Entry("BE", "Belgia", listOf("belgium", "brussels")),
+        Entry("IE", "Irlandia", listOf("ireland", "dublin")),
+        Entry("CY", "Cypr", listOf("cyprus")),
+        Entry("MT", "Malta", listOf()),
+        Entry("BR", "Brazylia", listOf("brazil", "brasil", "sao paulo")),
+        Entry("MX", "Meksyk", listOf("mexico")),
+        Entry("AR", "Argentyna", listOf("argentina")),
+        Entry("CL", "Chile", listOf("santiago")),
+        Entry("KR", "Korea Południowa", listOf("south korea", "korea", "seoul")),
+        Entry("HK", "Hongkong", listOf("hong kong")),
+        Entry("TW", "Tajwan", listOf("taiwan", "taipei")),
+        Entry("ZA", "RPA", listOf("south africa", "johannesburg")),
+        Entry("IL", "Izrael", listOf("israel", "tel aviv")),
+        Entry("AE", "ZEA", listOf("uae", "dubai", "emirates")),
+        Entry("IN", "Indie", listOf("india", "mumbai")),
+        Entry("GE", "Gruzja", listOf("georgia", "tbilisi")),
+    )
+
+    private val BY_ISO: Map<String, Entry> = buildMap {
+        ENTRIES.forEach { put(it.iso2, it) }
+        // Alias UK -> Wielka Brytania (flaga GB)
+        ENTRIES.firstOrNull { it.iso2 == "GB" }?.let { put("UK", it) }
+    }
+
+    private val BY_POLISH_LOWER: Map<String, Entry> =
+        ENTRIES.associateBy { it.polishName.lowercase() }
+
+    private val ISO_TOKEN_REGEX = Regex("""(?i)(?<![A-Za-z])([A-Z]{2})(?![A-Za-z])""")
+
+    fun isoToFlagEmoji(iso2: String): String {
+        val code = if (iso2.equals("UK", ignoreCase = true)) "GB" else iso2.uppercase()
+        if (code.length != 2 || code.any { it !in 'A'..'Z' }) return FALLBACK_FLAG
+        val first = 0x1F1E6 + (code[0].code - 'A'.code)
+        val second = 0x1F1E6 + (code[1].code - 'A'.code)
+        return String(Character.toChars(first)) + String(Character.toChars(second))
+    }
+
+    fun inferEntry(haystack: String): Entry? {
+        if (haystack.isBlank()) return null
+
+        // 1. Tokeny ISO-2 (np. "polska-PL-267", "wg-DE-539", "CH-Zurich-AWG", "NL-FREE#1")
+        for (m in ISO_TOKEN_REGEX.findAll(haystack)) {
+            val code = m.groupValues[1].uppercase()
+            BY_ISO[code]?.let { return it }
+        }
+
+        // 2. Pełna polska nazwa kraju
+        val lower = haystack.lowercase()
+        ENTRIES.firstOrNull { lower.contains(it.polishName.lowercase()) }?.let { return it }
+
+        // 3. Alias angielski / miasto (np. "switzerland", "germany", "amsterdam")
+        ENTRIES.firstOrNull { entry ->
+            entry.aliases.any { alias ->
+                alias.length >= 4 && lower.contains(alias)
+            }
+        }?.let { return it }
+
+        return null
+    }
+
+    fun inferCountry(name: String, comments: List<String> = emptyList()): String {
+        val haystack = (listOf(name) + comments).joinToString(" ")
+        return inferEntry(haystack)?.polishName ?: UNKNOWN_COUNTRY
+    }
+
+    fun flagForCountry(country: String, fallbackHint: String = ""): String {
+        BY_POLISH_LOWER[country.trim().lowercase()]?.let { return it.flag }
+        inferEntry("$country $fallbackHint")?.let { return it.flag }
+        return FALLBACK_FLAG
+    }
+}

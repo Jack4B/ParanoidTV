@@ -282,22 +282,16 @@ fun MobileProfilesScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(44.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(
                                         (if (isSelected) MobilePalette.Cyan else MobilePalette.TextSecondary).copy(alpha = 0.13f),
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = if (profile.provider.contains("Proton", ignoreCase = true)) {
-                                        Icons.Rounded.Public
-                                    } else {
-                                        Icons.Rounded.Dns
-                                    },
-                                    contentDescription = null,
-                                    tint = if (isSelected) MobilePalette.Cyan else MobilePalette.TextSecondary,
-                                    modifier = Modifier.size(22.dp),
+                                Text(
+                                    text = profile.flagEmoji,
+                                    fontSize = 24.sp,
                                 )
                             }
                             Spacer(Modifier.width(12.dp))
@@ -307,9 +301,9 @@ fun MobileProfilesScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = profile.name,
+                                        text = profile.displayLabelIn(settings.profiles),
                                         color = MobilePalette.TextPrimary,
-                                        fontSize = 15.sp,
+                                        fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -329,7 +323,7 @@ fun MobileProfilesScreen(
                                 }
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "${profile.provider} • ${profile.country}",
+                                    text = profile.provider,
                                     color = MobilePalette.TextSecondary,
                                     fontSize = 12.sp,
                                     maxLines = 1,
@@ -625,7 +619,7 @@ fun MobileProfilesScreen(
             titleContentColor = MobilePalette.TextPrimary,
             textContentColor = MobilePalette.TextSecondary,
             title = { Text("Usunąć profil?", fontWeight = FontWeight.Bold) },
-            text = { Text("Profil „${target.name}” oraz jego klucze zostaną trwale usunięte z Android Keystore.") },
+            text = { Text("Profil „${target.displayNameWithFlag}” oraz jego klucze zostaną trwale usunięte z Android Keystore.") },
             confirmButton = {
                 Button(
                     onClick = {

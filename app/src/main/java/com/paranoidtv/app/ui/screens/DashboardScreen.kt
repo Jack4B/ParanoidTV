@@ -92,13 +92,13 @@ fun DashboardScreen(
 
     val heroSubtitle = when (tunnel.status) {
         TunnelStatus.STOPPED -> if (activeProfile != null) {
-            "Profil: ${activeProfile.name} • Maskowanie: ${settings.maskingMode.shortLabel} • Kill Switch: ${if (settings.killSwitchEnabled) "Wł." else "Wył."}"
+            "Kraj: ${activeProfile.displayNameWithFlag} • Maskowanie: ${settings.maskingMode.shortLabel} • Kill Switch: ${if (settings.killSwitchEnabled) "Wł." else "Wył."}"
         } else {
-            "Połącz się z bezpieczną siecią prywatną. Zaimportuj profil WireGuard (.conf), aby rozpocząć."
+            "Połącz się z bezpieczną siecią prywatną. Zaimportuj profil WireGuard (.conf) lub wpisz kod dostępu."
         }
 
         TunnelStatus.STARTING -> "Zestawianie szyfrowanego tunelu (${settings.maskingMode.shortLabel})…"
-        TunnelStatus.STARTED -> "Tunel chroniony • ${tunnel.activeProfileName ?: activeProfile?.name ?: "VPS"} • Anti-DPI: ${(tunnel.activeMode ?: settings.maskingMode).shortLabel}"
+        TunnelStatus.STARTED -> "Tunel chroniony • ${tunnel.activeProfileName ?: activeProfile?.displayNameWithFlag ?: "VPS"} • Anti-DPI: ${(tunnel.activeMode ?: settings.maskingMode).shortLabel}"
         TunnelStatus.STOPPING -> "Zamykanie bezpiecznego połączenia…"
         TunnelStatus.KILL_SWITCH_BLOCKED -> "Ruch internetowy zablokowany — brak wycieków IP i DNS."
     }
@@ -163,16 +163,25 @@ fun DashboardScreen(
                             .border(1.dp, ParanoidPalette.BorderSubtle, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null,
-                            tint = ParanoidPalette.AccentCyan,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        if (activeProfile != null) {
+                            Text(
+                                text = activeProfile.flagEmoji,
+                                fontSize = 18.sp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                tint = ParanoidPalette.AccentCyan,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                     Column {
                         Text(
-                            text = activeProfile?.name ?: settings.vpsConfig?.label ?: "Brak profilu",
+                            text = activeProfile?.displayLabelIn(settings.profiles)
+                                ?: settings.vpsConfig?.label
+                                ?: "Brak profilu",
                             color = ParanoidPalette.TextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -180,7 +189,7 @@ fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (activeProfile != null) "Profil" else if (settings.vpsConfig != null) "Własny VPS" else "Profil",
+                            text = if (activeProfile != null) activeProfile.provider else if (settings.vpsConfig != null) "Własny VPS" else "Profil",
                             color = ParanoidPalette.TextSecondary,
                             fontSize = 12.sp,
                         )
@@ -335,7 +344,7 @@ fun DashboardScreen(
         // ── 4 Metric Cards (IP, KRAJ, DOH, PING) ─────────────────────────────
         val ipValue = activeProfile?.ipv4Address()
             ?: if (tunnel.status == TunnelStatus.STARTED) "172.19.0.1" else "—"
-        val countryValue = activeProfile?.country ?: settings.vpsConfig?.label ?: "Brak profilu"
+        val countryValue = activeProfile?.displayNameWithFlag ?: settings.vpsConfig?.label ?: "Brak profilu"
         val countryCaption = "${settings.maskingMode.shortLabel} • ${activeProfile?.endpointHost ?: settings.vpsConfig?.host ?: "Nie wybrano"}"
 
         val pingMs = tunnel.pingMs

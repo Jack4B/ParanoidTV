@@ -181,32 +181,41 @@ fun MobileDashboardScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(11.dp))
                         .background(MobilePalette.Cyan.copy(alpha = 0.12f))
                         .border(1.dp, MobilePalette.Cyan.copy(alpha = 0.3f), RoundedCornerShape(11.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = if (activeProfile != null) Icons.Rounded.Public else Icons.Rounded.Dns,
-                        contentDescription = null,
-                        tint = MobilePalette.Cyan,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    if (activeProfile != null) {
+                        Text(
+                            text = activeProfile.flagEmoji,
+                            fontSize = 22.sp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Dns,
+                            contentDescription = null,
+                            tint = MobilePalette.Cyan,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = activeProfile?.name ?: settings.vpsConfig?.label ?: "Brak wybranego profilu",
+                        text = activeProfile?.displayLabelIn(settings.profiles)
+                            ?: settings.vpsConfig?.label
+                            ?: "Brak wybranego profilu",
                         color = MobilePalette.TextPrimary,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val meta = activeProfile?.let { "${it.country} • ${it.endpointDisplay}" }
+                    val meta = activeProfile?.let { "${it.provider} • ${it.endpointDisplay}" }
                         ?: settings.vpsConfig?.let { "${it.protocol.label} • ${it.endpointDisplay}" }
-                        ?: "Dotknij, aby zaimportować plik .conf lub link VPS"
+                        ?: "Dotknij, aby wpisać kod dostępu lub zaimportować .conf"
                     Text(
                         text = meta,
                         color = MobilePalette.TextSecondary,

@@ -117,5 +117,32 @@ class WireGuardParserTest {
         assertEquals("Niemcy", WireGuardParser.inferCountry("wg-DE-539", emptyList()))
         assertEquals("Polska", WireGuardParser.inferCountry("polska-PL-267", emptyList()))
         assertEquals("Szwajcaria", WireGuardParser.inferCountry("wg-CH-04", emptyList()))
+        assertEquals("Holandia", WireGuardParser.inferCountry("netherlands-amsterdam-02", emptyList()))
+        assertEquals("Wielka Brytania", WireGuardParser.inferCountry("uk-london-14", emptyList()))
+        assertEquals("Japonia", WireGuardParser.inferCountry("tokyo-JP-01", emptyList()))
+    }
+
+    @Test
+    fun resolvesFlagsAndCountryOnlyDisplayNames() {
+        val plConf = """
+            [Interface]
+            PrivateKey = $validPrivateKey
+            Address = 10.2.0.2/32
+            [Peer]
+            PublicKey = $validPublicKey
+            Endpoint = 185.159.157.10:51820
+        """.trimIndent()
+        val pl1 = WireGuardParser.parse(plConf, suggestedName = "polska-PL-267.conf").getOrThrow()
+        val de1 = WireGuardParser.parse(plConf, suggestedName = "wg-DE-539.conf").getOrThrow()
+        val pl2 = WireGuardParser.parse(plConf, suggestedName = "wg-PL-999.conf").getOrThrow()
+
+        assertEquals("Polska", pl1.displayName)
+        assertEquals("🇵🇱", pl1.flagEmoji)
+        assertEquals("🇵🇱 Polska", pl1.displayNameWithFlag)
+        assertEquals("Niemcy", de1.displayName)
+        assertEquals("🇩🇪", de1.flagEmoji)
+        assertEquals("Polska", pl1.displayLabelIn(listOf(pl1, de1)))
+        assertEquals("Polska #1", pl1.displayLabelIn(listOf(pl1, de1, pl2)))
+        assertEquals("Polska #2", pl2.displayLabelIn(listOf(pl1, de1, pl2)))
     }
 }

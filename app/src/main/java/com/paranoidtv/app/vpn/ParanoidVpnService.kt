@@ -223,7 +223,7 @@ class ParanoidVpnService :
         TunnelStateHolder.update {
             it.copy(
                 status = TunnelStatus.STARTING,
-                activeProfileName = profile?.name ?: settings.vpsConfig?.label,
+                activeProfileName = profile?.displayNameWithFlag ?: settings.vpsConfig?.label,
                 activeMode = settings.maskingMode,
                 pingMs = null,
                 errorMessage = null,
@@ -295,7 +295,7 @@ class ParanoidVpnService :
             TunnelStateHolder.update {
                 it.copy(
                     status = TunnelStatus.STARTED,
-                    activeProfileName = profile?.name ?: settings.vpsConfig?.label,
+                    activeProfileName = profile?.displayNameWithFlag ?: settings.vpsConfig?.label,
                     activeMode = generated.activeMode,
                     activeEndpoint = profile?.endpointDisplay ?: settings.vpsConfig?.endpointDisplay,
                     tunIp = profile?.ipv4Address() ?: "172.19.0.1",
@@ -355,7 +355,7 @@ class ParanoidVpnService :
             commandServer?.startOrReloadService(securedSingbox, buildOverrideOptions())
             TunnelStateHolder.update {
                 it.copy(
-                    activeProfileName = profile?.name ?: settings.vpsConfig?.label,
+                    activeProfileName = profile?.displayNameWithFlag ?: settings.vpsConfig?.label,
                     activeMode = generated.activeMode,
                     activeEndpoint = profile?.endpointDisplay ?: settings.vpsConfig?.endpointDisplay,
                     tunIp = profile?.ipv4Address() ?: "172.19.0.1",

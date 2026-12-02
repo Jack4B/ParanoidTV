@@ -37,8 +37,8 @@ object ConfigImporter {
         if (WireGuardParser.looksLikeWireGuardConf(text)) {
             return WireGuardParser.parse(text, suggestedName = suggestedFilename).map { parsed ->
                 val saved = SecureStorage.addProfile(parsed, select = true)
-                MemoryLogStore.info("Zaimportowano profil WireGuard: ${saved.name} (${saved.country})")
-                "Dodano profil: ${saved.name}"
+                MemoryLogStore.info("Zaimportowano profil WireGuard: ${saved.displayNameWithFlag} (${saved.name})")
+                "Dodano profil: ${saved.displayNameWithFlag}"
             }
         }
 

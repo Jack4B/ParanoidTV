@@ -210,20 +210,24 @@ fun ProfilesScreen(
                                         .padding(horizontal = 20.dp, vertical = 18.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        imageVector = if (profile.provider.contains("Proton", ignoreCase = true)) {
-                                            Icons.Default.Public
-                                        } else {
-                                            Icons.Default.Dns
-                                        },
-                                        contentDescription = null,
-                                        tint = if (isSelected) ParanoidPalette.AccentCyan else ParanoidPalette.TextSecondary,
-                                        modifier = Modifier.size(30.dp),
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(
+                                                (if (isSelected) ParanoidPalette.AccentCyan else ParanoidPalette.TextSecondary).copy(alpha = 0.14f),
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = profile.flagEmoji,
+                                            fontSize = 26.sp,
+                                        )
+                                    }
                                     Spacer(Modifier.width(16.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = profile.name,
+                                            text = profile.displayLabelIn(settings.profiles),
                                             color = ParanoidPalette.TextPrimary,
                                             fontSize = 19.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -232,7 +236,7 @@ fun ProfilesScreen(
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            text = "${profile.provider} • ${profile.country}",
+                                            text = "${profile.provider} • ${profile.endpointHost}",
                                             color = ParanoidPalette.TextSecondary,
                                             fontSize = 14.sp,
                                             maxLines = 1,
@@ -517,9 +521,9 @@ fun ProfilesScreen(
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(profile.name, color = ParanoidPalette.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(profile.displayNameWithFlag, color = ParanoidPalette.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "${profile.provider} • ${profile.country} • ${profile.endpointDisplay}",
+                    text = "${profile.provider} • ${profile.endpointDisplay}",
                     color = ParanoidPalette.TextSecondary,
                     fontSize = 14.sp,
                 )
