@@ -136,37 +136,43 @@ fun MobileProfilesScreen(
         // ── One-Tap Auto-Config by Access Code ─────────────────────────────
         MobileTechCard(
             onClick = { showAutoConfigDialog = true },
+            cornerRadius = 18.dp,
             borderColor = MobilePalette.BorderBright,
             backgroundColor = MobilePalette.BgSurfaceElevated,
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MobilePalette.BgOled)
-                        .border(1.dp, MobilePalette.BorderBright, RoundedCornerShape(10.dp)),
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MobilePalette.IvoryCta),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MobilePalette.TextPrimary, modifier = Modifier.size(19.dp))
+                    Text(
+                        text = "#",
+                        color = MobilePalette.IvoryCtaText,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                    )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Auto-konfiguracja (Kod dostępu)",
+                        text = "Auto-konfiguracja",
                         color = MobilePalette.TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "Wpisz kod dostępu, aby pobrać profile i konfigurację VPS",
+                        text = "Wpisz kod dostępu — pobierze kraje i VPS",
                         color = MobilePalette.TextSecondary,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                     )
                 }
                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MobilePalette.TextSecondary, modifier = Modifier.size(20.dp))
@@ -319,20 +325,30 @@ fun MobileProfilesScreen(
                                 }
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = profile.provider,
+                                    text = "${profile.provider} • ${profile.endpointHost}",
                                     color = MobilePalette.TextSecondary,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "${profile.endpointDisplay}  |  ${profile.ipv4Address()}",
-                                    color = MobilePalette.TextMuted,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                            }
+                            if (isSelected) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MobilePalette.EmeraldBg)
+                                        .border(1.dp, MobilePalette.EmeraldBorder, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = "Aktywny",
+                                        color = MobilePalette.EmeraldSoft,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
                             }
                             IconButton(onClick = { deleteCandidate = profile }) {
                                 Icon(
@@ -351,7 +367,7 @@ fun MobileProfilesScreen(
             item {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "WŁASNY VPS (REALITY / HYSTERIA2 / CHAINING)",
+                    text = "WĘZEŁ MASKUJĄCY (VPS)",
                     color = MobilePalette.TextMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -362,7 +378,8 @@ fun MobileProfilesScreen(
                 val vps = settings.vpsConfig
                 MobileTechCard(
                     onClick = { showPasteDialog = true },
-                    borderColor = if (vps != null) MobilePalette.Violet.copy(alpha = 0.5f) else MobilePalette.Border,
+                    cornerRadius = 16.dp,
+                    borderColor = if (vps != null) MobilePalette.EmeraldBorder else MobilePalette.Border,
                 ) {
                     Row(
                         modifier = Modifier
@@ -370,26 +387,23 @@ fun MobileProfilesScreen(
                             .padding(horizontal = 14.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(MobilePalette.Violet.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.Dns, contentDescription = null, tint = MobilePalette.Violet, modifier = Modifier.size(20.dp))
-                        }
+                        SignalDot(
+                            color = if (vps != null) MobilePalette.EmeraldSoft else MobilePalette.TextMuted,
+                            size = 8.dp,
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = vps?.label ?: "Dodaj własny serwer VPS",
+                                text = vps?.let { "${it.label} • ${it.protocol.label}" } ?: "Dodaj własny serwer VPS",
                                 color = MobilePalette.TextPrimary,
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = vps?.let { "${it.protocol.label} • ${it.endpointDisplay}" }
-                                    ?: "Wklej URI vless://, hy2:// lub ss://",
+                                text = vps?.let {
+                                    val sniPart = it.sni.takeIf { s -> s.isNotBlank() }?.let { s -> "SNI: $s • " } ?: ""
+                                    "${sniPart}Port ${it.port}"
+                                } ?: "Wklej URI vless://, hy2:// lub ss://",
                                 color = MobilePalette.TextSecondary,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,

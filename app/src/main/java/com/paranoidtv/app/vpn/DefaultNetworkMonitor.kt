@@ -1,6 +1,7 @@
 package com.paranoidtv.app.vpn
 
 import android.net.Network
+import android.net.NetworkCapabilities
 import com.paranoidtv.app.ParanoidApplication
 import io.nekohasekai.libbox.InterfaceUpdateListener
 import java.net.NetworkInterface
@@ -15,15 +16,25 @@ object DefaultNetworkMonitor {
     @Volatile
     private var underlyingNetworkCallback: ((Network?) -> Unit)? = null
 
+    private fun isPhysicalNetwork(network: Network?): Boolean {
+        if (network == null) return false
+        val caps = ParanoidApplication.connectivity.getNetworkCapabilities(network) ?: return false
+        return !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }
+
     suspend fun start() {
         DefaultNetworkListener.start(this) { network ->
-            defaultNetwork = network
-            underlyingNetworkCallback?.invoke(network)
-            checkDefaultInterfaceUpdate(network)
+            if (network == null || isPhysicalNetwork(network)) {
+                defaultNetwork = network
+                underlyingNetworkCallback?.invoke(network)
+                checkDefaultInterfaceUpdate(network)
+            }
         }
         val active = ParanoidApplication.connectivity.activeNetwork
-        defaultNetwork = active
-        underlyingNetworkCallback?.invoke(active)
+        if (isPhysicalNetwork(active)) {
+            defaultNetwork = active
+            underlyingNetworkCallback?.invoke(active)
+        }
     }
 
     suspend fun stop() {

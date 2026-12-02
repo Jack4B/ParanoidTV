@@ -57,7 +57,11 @@
 - [x] **Etap 15 (`v0.3.3` — stały certyfikat podpisywania Release APK w GitHub Actions):** wygenerowano stały klucz RSA-4096 PKCS12 (`paranoid-release.keystore`, ważny 10 000 dni) zapisany w sekretach GitHub (`KEYSTORE_BASE64`, `KEYSTORE_PASS`, `ALIAS_NAME`, `ALIAS_PASS`) i podpięto automatyczne podpisywanie wydań w `.github/workflows/ci.yml` — od `v0.3.3` aktualizacje APK instalują się bezpośrednio bez odinstalowywania i utraty profili.
 - [x] **Etap 16 (`v0.4.0` — poprawki Push/wiadomości na Xiaomi HyperOS + stonowany redesign techniczny Mobile UI):**
   - **Xiaomi 14T / HyperOS & Push (FCM):** dynamiczne wiązanie fizycznej sieci (`setUnderlyingNetworks`) przy starcie i przełączaniu Wi-Fi/5G, wykluczenie własnego pakietu z TUN (`addDisallowedApplication(packageName)`), `tcp_keep_alive: "30s"` + `tcp_keep_alive_interval: "15s"` na outboundzie VLESS/SS (zapobiega cichemu rozłączaniu TCP 443 przez NAT operatora przy wygaszonym ekranie), `START_STICKY` z auto-wznawianiem, `FOREGROUND_SERVICE_IMMEDIATE` oraz nowy `BatteryOptimizationHelper` z 1-klikową konfiguracją `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` i skrótem do Autostartu Xiaomi HyperOS.
-  - **Redesign Mobile UI/UX:** stonowana, techniczna paleta grafitowo-monochromatyczna (`#080A0D` / `#101318`) z semantycznymi diodami LED (zielony/czerwony/bursztynowy), kompaktowy nagłówek ze wskaźnikiem LED + timerem (bez wielkiego napisu `TUNEL AKTYWNY`), precyzyjny przycisk zasilania `168 dp`, 1-klikowy pasek szybkiej zmiany kraju z pulpitu oraz pasek kontrolek LED (`Chaining`, `KS`, `DoH`, `IPv6`, `Push`).
+- [x] **Etap 17 (`v0.5.0` — Precision Obsidian UI/UX 1:1 wg makiet + naprawa regresji streamingu `v0.4.0` + deduplikacja profili + wbudowany Test poprawności działania):**
+  - Naprawiono regresję streamingu z `v0.4.0`: zastąpiono ręczne `setUnderlyingNetworks(arrayOf(net))` bezpiecznym `setUnderlyingNetworks(null)` (wyeliminowano wiązanie przestarzałego lub VPN-owego `tun0`), usunięto `addDisallowedApplication(packageName)` (przywrócono realny pomiar ping/diagnostyki przez tunel) oraz odfiltrowano `TRANSPORT_VPN` w `DefaultNetworkMonitor`.
+  - Wdrożono 1:1 zaakceptowane makiety **Precision Obsidian** (`MobileComponents`, `MobileDashboardScreen`, `MobileProfilesScreen`, `MobileSettingsScreen`): żywa 3-węzłowa ścieżka Chaining (`Telefon → Oracle VPS → Kraj`), pełnoszerokościowy przycisk zasilania, 4-kolumnowa matryca diod LED, pływający dolny dock oraz subtelna górna aura statusu.
+  - Dodano automatyczną **deduplikację profili** w `SecureStorage` (aktualizacja w miejscu po `publicKey` / `endpoint` / nazwie bazowej + automatyczne czyszczenie historycznych duplikatów `2× Polska` przy starcie).
+  - Dodano 6-punktowy wbudowany **Test poprawności działania (`TunnelDiagnostics`)**: sprawdza IP wyjściowe i kraj (Cloudflare trace), ping TCP RTT, maskowanie Anti-DPI/SNI, wyciek IPv6, DNS DoH + Kill Switch oraz pracę w tle / Push.
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -77,4 +81,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–16 ukończone — poprawki Push/Xiaomi HyperOS + stonowany techniczny redesign Mobile UI, wydanie `v0.4.0`)*
+*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–17 ukończone — Precision Obsidian UI/UX, naprawa streamingu z v0.4.0, deduplikacja profili i wbudowany Test VPN, wydanie `v0.5.0`)*

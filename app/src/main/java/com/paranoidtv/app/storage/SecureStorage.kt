@@ -126,9 +126,17 @@ object SecureStorage {
         prefs ?: error("SecureStorage.init(context) must be called in Application.onCreate()")
 
     private fun readState(p: SharedPreferences): ParanoidSettingsState {
-        val profiles = p.getString(KEY_PROFILES, null)?.let { raw ->
+        val rawProfiles = p.getString(KEY_PROFILES, null)?.let { raw ->
             runCatching { json.decodeFromString<List<WireGuardProfile>>(raw) }.getOrDefault(emptyList())
         } ?: emptyList()
+
+        // Automatyczne czyszczenie historycznych duplikatów (np. po wielokrotnym pobraniu pakietu Auto-Config)
+        val profiles = deduplicateProfiles(rawProfiles)
+        if (profiles.size != rawProfiles.size) {
+            ioExecutor.execute {
+                runCatching { p.edit().putString(KEY_PROFILES, json.encodeToString(profiles)).apply() }
+            }
+        }
 
         val vpsConfig = p.getString(KEY_VPS_CONFIG, null)?.let { raw ->
             runCatching { json.decodeFromString<VpsConfig>(raw) }.getOrNull()
@@ -170,23 +178,59 @@ object SecureStorage {
         }
     }
 
-    fun addProfile(profile: WireGuardProfile, select: Boolean = true): WireGuardProfile {
-        val existingNames = current.profiles.map { it.name }.toSet()
-        val uniqueName = if (profile.name !in existingNames) {
-            profile.name
-        } else {
-            var idx = 2
-            while ("${profile.name} #$idx" in existingNames) idx++
-            "${profile.name} #$idx"
+    private fun normalizeBaseName(name: String): String =
+        name.trim().replace(Regex("""\s+#\d+$"""), "").trim().lowercase()
+
+    private fun isSameServerProfile(a: WireGuardProfile, b: WireGuardProfile): Boolean {
+        if (a.publicKey.isNotBlank() && a.publicKey.trim() == b.publicKey.trim()) return true
+        if (a.endpointHost.equals(b.endpointHost, ignoreCase = true) && a.endpointPort == b.endpointPort) return true
+        if (normalizeBaseName(a.name) == normalizeBaseName(b.name)) return true
+        return false
+    }
+
+    internal fun deduplicateProfiles(profiles: List<WireGuardProfile>): List<WireGuardProfile> {
+        val result = mutableListOf<WireGuardProfile>()
+        for (candidate in profiles) {
+            val clean = candidate.copy(
+                name = candidate.name.trim().replace(Regex("""\s+#\d+$"""), "").trim().ifEmpty { candidate.name },
+            )
+            val existingIdx = result.indexOfFirst { isSameServerProfile(it, clean) }
+            if (existingIdx >= 0) {
+                // Aktualizuj istniejący wpis najnowszą konfiguracją, zachowując jego ID i pozycję
+                result[existingIdx] = clean.copy(id = result[existingIdx].id)
+            } else {
+                result.add(clean)
+            }
         }
-        val stored = profile.copy(name = uniqueName)
-        val updated = current.profiles + stored
+        return result
+    }
+
+    /**
+     * Dodaje profil lub aktualizuje istniejący w miejscu (zero duplikatów typu „2× Polska”
+     * po odświeżeniu pakietu Auto-Config lub ponownym imporcie tego samego pliku `.conf`).
+     */
+    fun addProfile(profile: WireGuardProfile, select: Boolean = true): WireGuardProfile {
+        val cleanName = profile.name.trim().replace(Regex("""\s+#\d+$"""), "").trim().ifEmpty { profile.name }
+        val existingIdx = current.profiles.indexOfFirst { isSameServerProfile(it, profile) }
+
+        val stored: WireGuardProfile
+        val updated: List<WireGuardProfile>
+        if (existingIdx >= 0) {
+            val existing = current.profiles[existingIdx]
+            stored = profile.copy(id = existing.id, name = cleanName)
+            updated = current.profiles.toMutableList().apply { set(existingIdx, stored) }
+        } else {
+            stored = profile.copy(name = cleanName)
+            updated = current.profiles + stored
+        }
+
         val nextSelected = if (select || current.selectedProfileId == null) stored.id else current.selectedProfileId
         val nextMode = if (stored.hasNativeAmneziaParams && current.maskingMode == MaskingMode.OFF) {
             MaskingMode.AMNEZIA_WG
         } else {
             current.maskingMode
         }
+        val prevMode = current.maskingMode
         commit(
             updateState = {
                 it.copy(
@@ -198,7 +242,7 @@ object SecureStorage {
         ) {
             putString(KEY_PROFILES, json.encodeToString(updated))
             if (nextSelected != null) putString(KEY_SELECTED_PROFILE, nextSelected)
-            if (nextMode != current.maskingMode) putString(KEY_MASKING_MODE, nextMode.id)
+            if (nextMode != prevMode) putString(KEY_MASKING_MODE, nextMode.id)
         }
         return stored
     }

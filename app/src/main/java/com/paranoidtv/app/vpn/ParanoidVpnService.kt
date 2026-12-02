@@ -212,9 +212,6 @@ class ParanoidVpnService :
                 if (!addedV6) builder.addRoute("::", 0)
             }
 
-            // Always exclude ParanoidVPN itself to avoid routing loops on aggressive OEM ROMs (HyperOS/MIUI)
-            runCatching { builder.addDisallowedApplication(packageName) }
-
             // Split Tunneling: exclude selected apps (e.g. Netflix / YouTube)
             val excludeIt = options.excludePackage
             while (excludeIt.hasNext()) {
@@ -223,11 +220,8 @@ class ParanoidVpnService :
             }
         }
 
-        // Bind physical underlying network so Android 14/15 & Xiaomi HyperOS propagate real Wi-Fi/5G
-        // capabilities to FCM Push (TCP 5228) and keep background messaging alive across Doze/handoffs.
-        DefaultNetworkMonitor.defaultNetwork?.let { underlying ->
-            runCatching { builder.setUnderlyingNetworks(arrayOf(underlying)) }
-        }
+        // Follow system default non-VPN networks automatically (never bind a stale or VPN network).
+        runCatching { builder.setUnderlyingNetworks(null) }
 
         val established = builder.establish()
             ?: error("Nie udało się utworzyć interfejsu TUN (brak uprawnienia lub konflikt VPN)")
@@ -291,13 +285,6 @@ class ParanoidVpnService :
 
         try {
             closeCoreLocked()
-            DefaultNetworkMonitor.setUnderlyingNetworkCallback { network ->
-                if (!stopping && tunFd != null) {
-                    runCatching {
-                        setUnderlyingNetworks(if (network != null) arrayOf(network) else null)
-                    }
-                }
-            }
             DefaultNetworkMonitor.start()
 
             // Start CommandServer BEFORE WgBridge so libbox registers our PlatformInterface

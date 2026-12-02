@@ -1,22 +1,18 @@
 package com.paranoidtv.app.mobile
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -25,31 +21,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,38 +42,48 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paranoidtv.app.ui.Routes
-import com.paranoidtv.app.vpn.TunnelStatus
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
- * Stonowana, techniczna paleta grafitowo-monochromatyczna.
- * Kolor zarezerwowany jest wyłącznie dla punktów sygnalizacyjnych (zielony / czerwony / bursztynowy).
+ * Paleta Precision Obsidian (v0.5.0) — głęboki obsidian + rzeźbiony grafit + diody LED.
  */
 object MobilePalette {
-    val BgOled = Color(0xFF080A0D)
-    val BgSurface = Color(0xFF101318)
-    val BgSurfaceElevated = Color(0xFF161B22)
-    val BgSurfaceSoft = Color(0xFF12161C)
-    val Border = Color(0xFF202630)
-    val BorderBright = Color(0xFF323B49)
+    val BgOled = Color(0xFF0A0D13)
+    val BgSurface = Color(0xFF11151E)
+    val BgSurfaceElevated = Color(0xFF171D29)
+    val BgSurfaceSoft = Color(0xFF0D1118)
+    val Border = Color(0xFF222A38)
+    val BorderBright = Color(0xFF364256)
+    val TopHighlight = Color(0x22FFFFFF)
 
-    // Stonowane akcenty techniczne (monochromatyczna stal)
+    // Kontrastowy kolor głównego przycisku CTA (kość słoniowa)
+    val IvoryCta = Color(0xFFE2E8F0)
+    val IvoryCtaText = Color(0xFF0A0D13)
+
+    // Akcenty techniczne (spójne w pozostałych ekranach)
     val Accent = Color(0xFFE2E8F0)
     val Cyan = Color(0xFFCBD5E1)
     val Teal = Color(0xFF94A3B8)
     val Violet = Color(0xFF94A3B8)
 
-    // Semantyczne diody statusu (jedyne żywe kolory na ekranie)
+    // Semantyczne diody LED
     val Emerald = Color(0xFF22C55E)
-    val Amber = Color(0xFFEAB308)
-    val Danger = Color(0xFFEF4444)
-    val DangerBg = Color(0xFF231114)
+    val EmeraldSoft = Color(0xFF4ADE80)
+    val EmeraldBg = Color(0xFF0E2A1E)
+    val EmeraldBorder = Color(0xFF246A46)
 
-    val TextPrimary = Color(0xFFF1F5F9)
-    val TextSecondary = Color(0xFF8C96A6)
-    val TextMuted = Color(0xFF5A6475)
+    val Amber = Color(0xFFF59E0B)
+    val AmberSoft = Color(0xFFFDE096)
+    val AmberBg = Color(0xFF2E210E)
+    val AmberBorder = Color(0xFF825818)
+
+    val Danger = Color(0xFFEF4444)
+    val DangerSoft = Color(0xFFFCA5A5)
+    val DangerBg = Color(0xFF2E1116)
+    val DangerBorder = Color(0xFF6E262C)
+
+    val TextPrimary = Color(0xFFF4F7FC)
+    val TextSecondary = Color(0xFF929EB2)
+    val TextMuted = Color(0xFF5C687C)
 }
 
 @Composable
@@ -105,15 +100,50 @@ fun SignalDot(
     )
 }
 
+/**
+ * Tło ekranu z subtelną górną aurą stanu (dyskretna zieleń przy aktywnym tunelu, chłodny grafit w spoczynku).
+ */
+@Composable
+fun MobileObsidianBackdrop(
+    isConnected: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val auraColor = if (isConnected) MobilePalette.Emerald else Color(0xFF465A82)
+    val auraAlpha = if (isConnected) 0.13f else 0.08f
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MobilePalette.BgOled)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(auraColor.copy(alpha = auraAlpha), Color.Transparent),
+                        center = Offset(size.width / 2f, size.height * 0.08f),
+                        radius = size.width * 0.78f,
+                    ),
+                    radius = size.width * 0.8f,
+                    center = Offset(size.width / 2f, size.height * 0.08f),
+                )
+            },
+        content = content,
+    )
+}
+
+/**
+ * Rzeźbiona karta Precision Obsidian z subtelnym refleksem górnej krawędzi.
+ */
 @Composable
 fun MobileTechCard(
     modifier: Modifier = Modifier,
     borderColor: Color = MobilePalette.Border,
     backgroundColor: Color = MobilePalette.BgSurface,
+    cornerRadius: Dp = 18.dp,
+    topHighlight: Boolean = true,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(cornerRadius)
     Surface(
         modifier = modifier
             .then(
@@ -123,207 +153,137 @@ fun MobileTechCard(
         color = backgroundColor,
         border = BorderStroke(1.dp, borderColor),
     ) {
-        Column(content = content)
+        Column(
+            modifier = Modifier.drawBehind {
+                if (topHighlight) {
+                    val inset = cornerRadius.toPx().coerceAtMost(size.width * 0.25f)
+                    drawLine(
+                        color = MobilePalette.TopHighlight,
+                        start = Offset(inset, 1f),
+                        end = Offset(size.width - inset, 1f),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+            },
+            content = content,
+        )
     }
 }
 
+data class RouteHopNode(
+    val title: String,
+    val subtitle: String,
+    val active: Boolean,
+)
+
 /**
- * Kompaktowy, precyzyjny przycisk zasilania tunelu (168 dp) w stylu sprzętu sieciowego.
- * Bez krzykliwych poświat i wielkich banerów — stan sygnalizuje cienki pierścień + dioda LED.
+ * Wizualna, żywa ścieżka trasy pakietów (np. Telefon -> Oracle VPS (YouTube) -> Polska (Proton)).
  */
 @Composable
-fun MobileHeroConnectionOrb(
-    status: TunnelStatus,
-    hasProfileOrVps: Boolean,
-    onClick: () -> Unit,
+fun MobileRouteTraceBar(
+    nodes: List<RouteHopNode>,
+    edgeLabels: List<String>,
+    isConnected: Boolean,
+    isConnecting: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val haptic = LocalHapticFeedback.current
-    val transition = rememberInfiniteTransition(label = "powerRing")
-
-    val sweepAngle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "ringScan",
-    )
-
-    val signalColor by animateColorAsState(
-        targetValue = when (status) {
-            TunnelStatus.STARTED -> MobilePalette.Emerald
-            TunnelStatus.STARTING, TunnelStatus.STOPPING -> MobilePalette.Amber
-            TunnelStatus.KILL_SWITCH_BLOCKED -> MobilePalette.Danger
-            TunnelStatus.STOPPED -> if (hasProfileOrVps) MobilePalette.TextMuted else MobilePalette.Danger
-        },
-        animationSpec = tween(250),
-        label = "powerSignal",
-    )
-
-    val centerIcon: ImageVector = when (status) {
-        TunnelStatus.KILL_SWITCH_BLOCKED -> Icons.Rounded.WarningAmber
-        else -> Icons.Rounded.PowerSettingsNew
+    val lineColor = when {
+        isConnected -> MobilePalette.Emerald
+        isConnecting -> MobilePalette.Amber
+        else -> Color(0xFF2D3748)
     }
-
-    val actionLabel = when (status) {
-        TunnelStatus.STARTED -> "ROZŁĄCZ"
-        TunnelStatus.STARTING -> "ŁĄCZENIE…"
-        TunnelStatus.STOPPING -> "ZAMYKANIE…"
-        TunnelStatus.KILL_SWITCH_BLOCKED -> "WZNÓW"
-        TunnelStatus.STOPPED -> if (hasProfileOrVps) "POŁĄCZ" else "DODAJ PROFIL"
+    val labelColor = when {
+        isConnected -> MobilePalette.EmeraldSoft
+        isConnecting -> MobilePalette.Amber
+        else -> MobilePalette.TextMuted
     }
 
     Box(
         modifier = modifier
-            .size(168.dp)
-            .clip(CircleShape)
-            .clickable(enabled = status != TunnelStatus.STARTING && status != TunnelStatus.STOPPING) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MobilePalette.BgSurfaceSoft)
+            .border(1.dp, MobilePalette.Border, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
-        Canvas(modifier = Modifier.size(168.dp)) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val maxR = size.minDimension / 2f
-
-            // Dyskretna podziałka techniczna na obwodzie (24 znaczniki)
-            val tickOuter = maxR - 2.dp.toPx()
-            val tickInnerMajor = maxR - 8.dp.toPx()
-            val tickInnerMinor = maxR - 5.dp.toPx()
-            for (i in 0 until 24) {
-                val rad = (i * 15.0) * PI / 180.0
-                val isMajor = i % 3 == 0
-                val innerR = if (isMajor) tickInnerMajor else tickInnerMinor
-                val tickColor = if (status == TunnelStatus.STARTED && isMajor) {
-                    MobilePalette.Emerald.copy(alpha = 0.55f)
-                } else {
-                    MobilePalette.BorderBright.copy(alpha = if (isMajor) 0.7f else 0.35f)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            nodes.forEachIndexed { idx, node ->
+                val nodeColor = when {
+                    isConnected && node.active -> MobilePalette.EmeraldSoft
+                    isConnected -> MobilePalette.TextPrimary
+                    isConnecting -> MobilePalette.Amber
+                    else -> MobilePalette.TextMuted
                 }
-                drawLine(
-                    color = tickColor,
-                    start = Offset(
-                        center.x + (cos(rad) * innerR).toFloat(),
-                        center.y + (sin(rad) * innerR).toFloat(),
-                    ),
-                    end = Offset(
-                        center.x + (cos(rad) * tickOuter).toFloat(),
-                        center.y + (sin(rad) * tickOuter).toFloat(),
-                    ),
-                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 1.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-
-            // Główny pierścień statusu
-            val ringRadius = maxR - 16.dp.toPx()
-            drawCircle(
-                color = MobilePalette.Border,
-                radius = ringRadius,
-                center = center,
-                style = Stroke(width = 2.dp.toPx()),
-            )
-
-            val arcSize = Size(ringRadius * 2f, ringRadius * 2f)
-            val arcTopLeft = Offset(center.x - ringRadius, center.y - ringRadius)
-            when (status) {
-                TunnelStatus.STARTED -> {
-                    drawArc(
-                        color = MobilePalette.Emerald,
-                        startAngle = -90f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.width(74.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(MobilePalette.BgSurfaceElevated)
+                            .border(1.5.dp, nodeColor, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SignalDot(color = nodeColor, size = 7.dp)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = node.title,
+                        color = if (isConnected) MobilePalette.TextPrimary else MobilePalette.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = node.subtitle,
+                        color = MobilePalette.TextMuted,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                TunnelStatus.STARTING, TunnelStatus.STOPPING -> {
-                    drawArc(
-                        color = MobilePalette.Amber,
-                        startAngle = sweepAngle,
-                        sweepAngle = 95f,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
-                    )
+                if (idx < nodes.lastIndex) {
+                    val edgeText = edgeLabels.getOrNull(idx).orEmpty()
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(bottom = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (edgeText.isNotBlank()) {
+                            Text(
+                                text = edgeText,
+                                color = labelColor,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(lineColor),
+                        )
+                    }
                 }
-
-                TunnelStatus.KILL_SWITCH_BLOCKED -> {
-                    drawArc(
-                        color = MobilePalette.Danger,
-                        startAngle = -90f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = 2.5.dp.toPx()),
-                    )
-                }
-
-                TunnelStatus.STOPPED -> Unit
-            }
-
-            // Matowy przycisk centralny
-            val coreRadius = ringRadius - 7.dp.toPx()
-            drawCircle(
-                brush = Brush.verticalGradient(
-                    colors = listOf(MobilePalette.BgSurfaceElevated, MobilePalette.BgSurface),
-                    startY = center.y - coreRadius,
-                    endY = center.y + coreRadius,
-                ),
-                radius = coreRadius,
-                center = center,
-            )
-            drawCircle(
-                color = if (status == TunnelStatus.STARTED) {
-                    MobilePalette.Emerald.copy(alpha = 0.28f)
-                } else {
-                    MobilePalette.BorderBright.copy(alpha = 0.7f)
-                },
-                radius = coreRadius,
-                center = center,
-                style = Stroke(width = 1.dp.toPx()),
-            )
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = centerIcon,
-                contentDescription = actionLabel,
-                tint = when (status) {
-                    TunnelStatus.STARTED -> MobilePalette.Emerald
-                    TunnelStatus.KILL_SWITCH_BLOCKED -> MobilePalette.Danger
-                    TunnelStatus.STARTING, TunnelStatus.STOPPING -> MobilePalette.Amber
-                    TunnelStatus.STOPPED -> MobilePalette.TextPrimary
-                },
-                modifier = Modifier.size(30.dp),
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                SignalDot(color = signalColor, size = 6.dp)
-                Text(
-                    text = actionLabel,
-                    color = MobilePalette.TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp,
-                )
             }
         }
     }
 }
 
 /**
- * Stonowany, dwukanałowy wykres przepustowości (pobieranie = jasna stal, wysyłanie = przygaszony grafit).
+ * Gładki wykres transferu na żywo z punktem końcowym LED.
  */
 @Composable
 fun MobileThroughputSparkline(
@@ -332,19 +292,23 @@ fun MobileThroughputSparkline(
     isActive: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier.fillMaxWidth().height(54.dp)) {
+    Canvas(modifier = modifier.fillMaxWidth().height(64.dp)) {
         val w = size.width
         val h = size.height
 
-        for (i in 1..2) {
-            val y = h * (i / 3f)
-            drawLine(
-                color = MobilePalette.Border.copy(alpha = 0.55f),
-                start = Offset(0f, y),
-                end = Offset(w, y),
-                strokeWidth = 1.dp.toPx(),
-            )
-        }
+        // Subtelne linie odniesienia
+        drawLine(
+            color = MobilePalette.Border.copy(alpha = 0.65f),
+            start = Offset(0f, h - 4.dp.toPx()),
+            end = Offset(w, h - 4.dp.toPx()),
+            strokeWidth = 1.dp.toPx(),
+        )
+        drawLine(
+            color = MobilePalette.Border.copy(alpha = 0.35f),
+            start = Offset(0f, h * 0.45f),
+            end = Offset(w, h * 0.45f),
+            strokeWidth = 1.dp.toPx(),
+        )
 
         val sampleCount = 24
         val downSeries = if (downHistory.isEmpty()) List(sampleCount) { 0L } else {
@@ -361,115 +325,71 @@ fun MobileThroughputSparkline(
         ).toFloat()
 
         val stepX = w / (sampleCount - 1).coerceAtLeast(1)
-        val downLineColor = if (isActive) Color(0xFFCBD5E1) else MobilePalette.TextMuted.copy(alpha = 0.4f)
-        val upLineColor = if (isActive) Color(0xFF64748B) else MobilePalette.TextMuted.copy(alpha = 0.25f)
+        val downColor = if (isActive) MobilePalette.EmeraldSoft else MobilePalette.TextMuted.copy(alpha = 0.45f)
+        val upColor = if (isActive) Color(0xFF64748B) else MobilePalette.TextMuted.copy(alpha = 0.25f)
 
         val downPath = Path()
         val fillPath = Path()
+        var lastX = 0f
+        var lastY = h - 6.dp.toPx()
+
         downSeries.forEachIndexed { idx, value ->
             val x = idx * stepX
             val normalized = (value / maxVal).coerceIn(0f, 1f)
-            val y = h - 4.dp.toPx() - normalized * (h - 10.dp.toPx())
+            val y = h - 6.dp.toPx() - normalized * (h - 14.dp.toPx())
             if (idx == 0) {
                 downPath.moveTo(x, y)
-                fillPath.moveTo(x, h)
+                fillPath.moveTo(x, h - 4.dp.toPx())
                 fillPath.lineTo(x, y)
             } else {
-                downPath.lineTo(x, y)
-                fillPath.lineTo(x, y)
+                val midX = (lastX + x) / 2f
+                downPath.cubicTo(midX, lastY, midX, y, x, y)
+                fillPath.cubicTo(midX, lastY, midX, y, x, y)
             }
+            lastX = x
+            lastY = y
         }
-        fillPath.lineTo(w, h)
+        fillPath.lineTo(w, h - 4.dp.toPx())
         fillPath.close()
 
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
-                colors = listOf(downLineColor.copy(alpha = 0.16f), Color.Transparent),
+                colors = listOf(downColor.copy(alpha = 0.18f), Color.Transparent),
                 startY = 0f,
                 endY = h,
             ),
         )
         drawPath(
             path = downPath,
-            color = downLineColor,
-            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round),
+            color = downColor,
+            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
 
         val upPath = Path()
+        var uLastX = 0f
+        var uLastY = h - 6.dp.toPx()
         upSeries.forEachIndexed { idx, value ->
             val x = idx * stepX
             val normalized = (value / maxVal).coerceIn(0f, 1f)
-            val y = h - 4.dp.toPx() - normalized * (h - 10.dp.toPx())
-            if (idx == 0) upPath.moveTo(x, y) else upPath.lineTo(x, y)
+            val y = h - 6.dp.toPx() - normalized * (h - 14.dp.toPx())
+            if (idx == 0) {
+                upPath.moveTo(x, y)
+            } else {
+                val midX = (uLastX + x) / 2f
+                upPath.cubicTo(midX, uLastY, midX, y, x, y)
+            }
+            uLastX = x
+            uLastY = y
         }
         drawPath(
             path = upPath,
-            color = upLineColor,
-            style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round),
+            color = upColor,
+            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
-    }
-}
 
-@Composable
-fun MobileHeroStatTile(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    caption: String,
-    modifier: Modifier = Modifier,
-    badgeDotColor: Color = MobilePalette.TextMuted,
-    onClick: () -> Unit,
-) {
-    MobileTechCard(
-        modifier = modifier,
-        onClick = onClick,
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MobilePalette.TextSecondary,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Text(
-                        text = label,
-                        color = MobilePalette.TextMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 0.8.sp,
-                    )
-                }
-                SignalDot(color = badgeDotColor, size = 7.dp)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = value,
-                color = MobilePalette.TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = caption,
-                color = MobilePalette.TextSecondary,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (isActive) {
+            drawCircle(color = downColor, radius = 3.5.dp.toPx(), center = Offset(lastX, lastY))
         }
     }
 }
@@ -477,66 +397,70 @@ fun MobileHeroStatTile(
 private data class MobileTab(
     val route: String,
     val label: String,
-    val icon: ImageVector,
 )
 
 private val MOBILE_TABS = listOf(
-    MobileTab(Routes.DASHBOARD, "Start", Icons.Rounded.Shield),
-    MobileTab(Routes.PROFILES, "Profile", Icons.Rounded.AccountTree),
-    MobileTab(Routes.SETTINGS, "Opcje", Icons.Rounded.Tune),
-    MobileTab(Routes.LOGS, "Logi", Icons.Rounded.Terminal),
+    MobileTab(Routes.DASHBOARD, "Start"),
+    MobileTab(Routes.PROFILES, "Profile"),
+    MobileTab(Routes.SETTINGS, "Opcje"),
+    MobileTab(Routes.LOGS, "Logi"),
 )
 
+/**
+ * Pływający dolny dock (Floating Pill Dock) zgodny z makietami v0.5.0.
+ */
 @Composable
 fun MobileBottomNavBar(
     currentRoute: String,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MobilePalette.BgSurface,
-        border = BorderStroke(1.dp, MobilePalette.Border),
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MobilePalette.BgOled)
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = Color(0xFF0F131C),
+            border = BorderStroke(1.dp, Color(0xFF2A3444)),
         ) {
-            MOBILE_TABS.forEach { tab ->
-                val active = currentRoute == tab.route
-                val tint = if (active) MobilePalette.TextPrimary else MobilePalette.TextMuted
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { if (!active) onNavigate(tab.route) }
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        tint = tint,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = tab.label,
-                        color = tint,
-                        fontSize = 11.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    )
-                    Spacer(Modifier.height(3.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MOBILE_TABS.forEach { tab ->
+                    val active = currentRoute == tab.route
                     Box(
                         modifier = Modifier
-                            .width(16.dp)
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(if (active) MobilePalette.TextPrimary else Color.Transparent),
-                    )
+                            .weight(1f)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(if (active) Color(0xFF202838) else Color.Transparent)
+                            .then(
+                                if (active) {
+                                    Modifier.border(1.dp, Color(0xFF3A465C), RoundedCornerShape(22.dp))
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable { if (!active) onNavigate(tab.route) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = tab.label,
+                            color = if (active) MobilePalette.TextPrimary else MobilePalette.TextMuted,
+                            fontSize = 13.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
                 }
             }
         }
