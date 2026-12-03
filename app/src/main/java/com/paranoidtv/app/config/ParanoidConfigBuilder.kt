@@ -51,13 +51,20 @@ object ParanoidConfigBuilder {
         if (mode in setOf(MaskingMode.OFF, MaskingMode.AMNEZIA_WG, MaskingMode.CHAINING) && profile == null) {
             return Result.failure(IllegalArgumentException("Zaimportuj profil WireGuard (.conf), aby użyć trybu ${mode.shortLabel}."))
         }
-        if (mode.requiresVps && options.vpsConfig == null) {
+        if (mode in setOf(MaskingMode.OFF, MaskingMode.AMNEZIA_WG) && profile?.isServerChained == true) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Profil ${profile.displayName} korzysta z szyfrowanego tunelu po stronie VPS — przełącz tryb na Chaining lub VLESS + Reality.",
+                ),
+            )
+        }
+        if (mode.requiresVps && options.vpsConfig == null && profile?.isServerChained != true) {
             return Result.failure(IllegalArgumentException("Tryb ${mode.title} wymaga konfiguracji własnego VPS w Ustawieniach."))
         }
         if (mode == MaskingMode.HYSTERIA2 && options.vpsConfig?.protocol != VpsProtocol.HYSTERIA2) {
             return Result.failure(IllegalArgumentException("Tryb Hysteria2 wymaga adresu hy2:// lub hysteria2:// w sekcji Własny VPS."))
         }
-        if (mode == MaskingMode.VLESS_REALITY && options.vpsConfig?.protocol != VpsProtocol.VLESS_REALITY) {
+        if (mode == MaskingMode.VLESS_REALITY && options.vpsConfig?.protocol != VpsProtocol.VLESS_REALITY && profile?.isServerChained != true) {
             return Result.failure(IllegalArgumentException("Tryb VLESS + Reality wymaga adresu vless:// w sekcji Własny VPS."))
         }
         if (mode == MaskingMode.SHADOWSOCKS && options.vpsConfig?.protocol != VpsProtocol.SHADOWSOCKS) {
@@ -117,7 +124,14 @@ object ParanoidConfigBuilder {
 
             MaskingMode.VLESS_REALITY -> {
                 activeTag = "vps-reality"
-                proxyOutbounds.add(buildVpsOutbound(options.vpsConfig!!, activeTag))
+                val effectiveVps = if (profile?.isServerChained == true) {
+                    VpsUriParser.parse(profile.vpsExitUri!!).getOrElse { err ->
+                        return Result.failure(IllegalArgumentException("Nieprawidłowy URI wyjścia kraju: ${err.message}"))
+                    }
+                } else {
+                    options.vpsConfig!!
+                }
+                proxyOutbounds.add(buildVpsOutbound(effectiveVps, activeTag))
             }
 
             MaskingMode.SHADOWSOCKS -> {
@@ -126,20 +140,30 @@ object ParanoidConfigBuilder {
             }
 
             MaskingMode.CHAINING -> {
-                val vps = options.vpsConfig!!
                 val p = profile!!
-                val vpsTag = "vps-hop"
-                activeTag = "proton-exit"
-                proxyOutbounds.add(buildVpsOutbound(vps, vpsTag))
-                wireguardEndpoints.add(
-                    buildNativeWireGuardEndpoint(
-                        profile = p,
-                        tag = activeTag,
-                        mtu = effectiveMtu,
-                        detour = vpsTag,
-                        blockIpv6 = options.blockIpv6,
-                    ),
-                )
+                if (p.isServerChained) {
+                    // Server-Side Multi-Country Chaining: pojedynczy szybki tunel VLESS+Reality
+                    // z indywidualnym UUID kraju — tunel WireGuard do wyjścia działa po stronie VPS.
+                    val exitVps = VpsUriParser.parse(p.vpsExitUri!!).getOrElse { err ->
+                        return Result.failure(IllegalArgumentException("Nieprawidłowy URI wyjścia kraju: ${err.message}"))
+                    }
+                    activeTag = "vps-chain-exit"
+                    proxyOutbounds.add(buildVpsOutbound(exitVps, activeTag))
+                } else {
+                    val vps = options.vpsConfig!!
+                    val vpsTag = "vps-hop"
+                    activeTag = "proton-exit"
+                    proxyOutbounds.add(buildVpsOutbound(vps, vpsTag))
+                    wireguardEndpoints.add(
+                        buildNativeWireGuardEndpoint(
+                            profile = p,
+                            tag = activeTag,
+                            mtu = effectiveMtu,
+                            detour = vpsTag,
+                            blockIpv6 = options.blockIpv6,
+                        ),
+                    )
+                }
             }
         }
 

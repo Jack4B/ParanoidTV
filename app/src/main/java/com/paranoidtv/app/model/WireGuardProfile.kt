@@ -48,7 +48,13 @@ data class WireGuardProfile(
     val persistentKeepalive: Int? = 25,
     val amneziaParams: AmneziaParams? = null,
     val rawConf: String = "",
+    /**
+     * Opcjonalny URI wyjścia VPS (np. `vless://<COUNTRY_UUID>@...`) dla trybu
+     * Server-Side Chaining (wyjście Proton/WG realizowane po stronie VPS — zero kluczy WG na urządzeniu).
+     */
+    val vpsExitUri: String? = null,
 ) {
+    val isServerChained: Boolean get() = !vpsExitUri.isNullOrBlank()
     val endpointDisplay: String get() = "$endpointHost:$endpointPort"
 
     /** Rozpoznany kraj (działa również wstecznie dla wcześniej zapisanych profili). */

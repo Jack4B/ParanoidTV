@@ -66,6 +66,8 @@
   - Rozszerzono `CountryCatalog` o 22 kolejne państwa Proton VPN (m.in. `AD` → `🇦🇩 Andora`, `LI`, `MC`, `SM`, `TH`, `VN` — łącznie 75+ państw) oraz dopracowano etykiety `YouTube` / `TLS1.3` w ścieżce Chaining.
   - Dodano płynną animację impulsu światła przesuwającego się wzdłuż aktywnej 3-węzłowej ścieżki Chaining w `MobileRouteTraceBar` oraz ręczny, 1-klikowy przycisk **Sprawdź aktualizacje** w `Opcjach` (zero telemetrii).
   - Utwardzono `DefaultNetworkMonitor` i `ParanoidVpnService` (`v0.5.3`): odfiltrowywanie wyłącznie potwierdzonego `TRANSPORT_VPN` (bez gubienia przejściowych callbacków Wi-Fi/5G przy `null` capabilities), usunięcie zbędnego `setUnderlyingNetworks(null)`, precyzyjne progi `1× RTT` w teście działania oraz wspólny, ręczny **in-app APK updater** (`AppUpdater` + `FileProvider`) działający w 100% z pilota na Android TV (`-tv.apk`) i na telefonie (`-mobile.apk`).
+- [x] **Etap 19 (`v0.6.0` — Server-Side Multi-Country Chaining `vps_nodes[]`):**
+  - Dodano obsługę węzłów krajowych `vps_nodes[]` w `AutoConfigBundle`, `WireGuardProfile.vpsExitUri`, `ParanoidConfigBuilder`, `SecureStorage` (deduplikacja wielu krajów dzielących ten sam VPS host:port) oraz `TunnelDiagnostics` — użytkownik przełącza kraje 1 kliknięciem w znanym UI, bez przechowywania prywatnych kluczy WireGuard na urządzeniu i bez narzutu podwójnego szyfrowania na telefonie/TV (pełna zgodność wsteczna z klasycznym `.conf`).
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -85,4 +87,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 2 grudnia 2026 (Etapy 0–18 ukończone — dokładny ping 1× RTT, 75+ państw z flagami w tym Andora, utwardzony monitor sieci, wydanie `v0.5.3`)*
+*Ostatnia aktualizacja: 3 grudnia 2026 (Etapy 0–19 ukończone — Server-Side Multi-Country Chaining `vps_nodes[]` z pełną zgodnością wsteczną `.conf`, wydanie `v0.6.0`)*

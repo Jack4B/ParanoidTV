@@ -110,6 +110,9 @@ object CountryCatalog {
 
     private val ISO_TOKEN_REGEX = Regex("""(?i)(?<![A-Za-z])([A-Z]{2})(?![A-Za-z])""")
 
+    fun countryNameForIso(iso2: String): String? =
+        BY_ISO[iso2.trim().uppercase()]?.polishName
+
     fun isoToFlagEmoji(iso2: String): String {
         val code = if (iso2.equals("UK", ignoreCase = true)) "GB" else iso2.uppercase()
         if (code.length != 2 || code.any { it !in 'A'..'Z' }) return FALLBACK_FLAG

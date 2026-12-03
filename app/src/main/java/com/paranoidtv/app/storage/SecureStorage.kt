@@ -182,6 +182,11 @@ object SecureStorage {
         name.trim().replace(Regex("""\s+#\d+$"""), "").trim().lowercase()
 
     private fun isSameServerProfile(a: WireGuardProfile, b: WireGuardProfile): Boolean {
+        if (a.isServerChained || b.isServerChained) {
+            if (!a.vpsExitUri.isNullOrBlank() && a.vpsExitUri == b.vpsExitUri) return true
+            return normalizeBaseName(a.displayName) == normalizeBaseName(b.displayName) ||
+                normalizeBaseName(a.name) == normalizeBaseName(b.name)
+        }
         if (a.publicKey.isNotBlank() && a.publicKey.trim() == b.publicKey.trim()) return true
         if (a.endpointHost.equals(b.endpointHost, ignoreCase = true) && a.endpointPort == b.endpointPort) return true
         if (normalizeBaseName(a.name) == normalizeBaseName(b.name)) return true

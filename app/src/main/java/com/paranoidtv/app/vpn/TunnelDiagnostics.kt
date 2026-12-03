@@ -97,11 +97,20 @@ object TunnelDiagnostics {
         val mode = settings.maskingMode
         val sni = settings.vpsConfig?.sni?.takeIf { it.isNotBlank() }
         items += when (mode) {
-            MaskingMode.CHAINING -> CheckItem(
-                title = "Maskowanie Anti-DPI",
-                detail = "Chaining (VPS → Proton)${sni?.let { " • SNI: $it" } ?: ""}",
-                status = if (settings.vpsConfig != null && settings.activeProfile != null) CheckStatus.PASS else CheckStatus.FAIL,
-            )
+            MaskingMode.CHAINING -> {
+                val isSrvChain = settings.activeProfile?.isServerChained == true
+                val label = if (isSrvChain) "Server Chaining (VPS → Proton)" else "Chaining (VPS → Proton)"
+                val ok = if (isSrvChain) {
+                    settings.activeProfile != null
+                } else {
+                    settings.vpsConfig != null && settings.activeProfile != null
+                }
+                CheckItem(
+                    title = "Maskowanie Anti-DPI",
+                    detail = "$label${sni?.let { " • SNI: $it" } ?: ""}",
+                    status = if (ok) CheckStatus.PASS else CheckStatus.FAIL,
+                )
+            }
 
             MaskingMode.VLESS_REALITY -> CheckItem(
                 title = "Maskowanie Anti-DPI",

@@ -3,8 +3,10 @@ package com.paranoidtv.app.transfer
 import com.paranoidtv.app.BuildConfig
 import com.paranoidtv.app.config.VpsUriParser
 import com.paranoidtv.app.config.WireGuardParser
+import com.paranoidtv.app.model.CountryCatalog
 import com.paranoidtv.app.model.DohProvider
 import com.paranoidtv.app.model.MaskingMode
+import com.paranoidtv.app.model.WireGuardProfile
 import com.paranoidtv.app.privacy.MemoryLogStore
 import com.paranoidtv.app.storage.SecureStorage
 import org.json.JSONArray
@@ -15,6 +17,7 @@ import java.net.URLDecoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -93,6 +96,13 @@ object AutoConfigBundle {
         val passphrase: String?,
     )
 
+    data class DecodedVpsNode(
+        val name: String,
+        val countryCode: String?,
+        val provider: String,
+        val uri: String,
+    )
+
     data class DecodedBundle(
         val name: String,
         val defaultMode: MaskingMode?,
@@ -100,6 +110,7 @@ object AutoConfigBundle {
         val defaultMtu: Int?,
         val vpsUri: String?,
         val profiles: List<Pair<String?, String>>, // (optional name, raw .conf)
+        val vpsNodes: List<DecodedVpsNode> = emptyList(),
     )
 
     fun looksLikeAutoConfigLink(text: String): Boolean {
@@ -204,7 +215,21 @@ object AutoConfigBundle {
             }
         }
 
-        if (vpsUri == null && profilesList.isEmpty()) {
+        val vpsNodesList = mutableListOf<DecodedVpsNode>()
+        val nodesArr: JSONArray? = plainJson.optJSONArray("vps_nodes")
+        if (nodesArr != null) {
+            for (i in 0 until nodesArr.length()) {
+                val obj = nodesArr.optJSONObject(i) ?: continue
+                val nodeUri = obj.optString("uri").trim()
+                if (nodeUri.isEmpty()) continue
+                val nodeName = obj.optString("name").trim().ifEmpty { "Kraj #${i + 1}" }
+                val cc = obj.optString("country_code").trim().takeIf { it.isNotEmpty() }
+                val provider = obj.optString("provider").trim().ifEmpty { "Proton VPN" }
+                vpsNodesList.add(DecodedVpsNode(name = nodeName, countryCode = cc, provider = provider, uri = nodeUri))
+            }
+        }
+
+        if (vpsUri == null && profilesList.isEmpty() && vpsNodesList.isEmpty()) {
             return Result.failure(IllegalArgumentException("Pakiet auto-konfiguracji nie zawiera żadnych profili ani VPS."))
         }
 
@@ -216,6 +241,7 @@ object AutoConfigBundle {
                 defaultMtu = mtu,
                 vpsUri = vpsUri,
                 profiles = profilesList,
+                vpsNodes = vpsNodesList,
             ),
         )
     }
@@ -224,11 +250,41 @@ object AutoConfigBundle {
         var importedProfiles = 0
         var hasVps = false
 
+        // 1. Server-Side Chaining krajowe węzły VPS (zero kluczy WG na urządzeniu!)
+        bundle.vpsNodes.forEachIndexed { idx, node ->
+            val parsedVps = VpsUriParser.parse(node.uri).getOrElse { err ->
+                return Result.failure(IllegalArgumentException("Błąd węzła kraju #${idx + 1}: ${err.message}"))
+            }
+            val inferredCountry = node.countryCode
+                ?.let { CountryCatalog.countryNameForIso(it) }
+                ?: CountryCatalog.inferCountry(node.name).takeIf { it != CountryCatalog.UNKNOWN_COUNTRY }
+                ?: node.name
+            val profile = WireGuardProfile(
+                id = UUID.randomUUID().toString(),
+                name = inferredCountry,
+                provider = node.provider,
+                country = inferredCountry,
+                privateKey = "",
+                addresses = listOf("172.19.0.1/30"),
+                publicKey = "",
+                endpointHost = parsedVps.host,
+                endpointPort = parsedVps.port,
+                vpsExitUri = node.uri,
+            )
+            SecureStorage.addProfile(profile, select = idx == 0)
+            if (idx == 0 && bundle.vpsUri == null) {
+                SecureStorage.setVpsConfig(parsedVps)
+                hasVps = true
+            }
+            importedProfiles++
+        }
+
+        // 2. Klasyczne profile WireGuard (.conf)
         bundle.profiles.forEachIndexed { idx, (suggestedName, rawConf) ->
             val parsed = WireGuardParser.parse(rawConf, suggestedName = suggestedName).getOrElse { err ->
                 return Result.failure(IllegalArgumentException("Błąd profilu #${idx + 1}: ${err.message}"))
             }
-            SecureStorage.addProfile(parsed, select = idx == 0)
+            SecureStorage.addProfile(parsed, select = importedProfiles == 0 && idx == 0)
             importedProfiles++
         }
 
@@ -244,6 +300,7 @@ object AutoConfigBundle {
         bundle.defaultMtu?.let { SecureStorage.setMtu(it) }
 
         val targetMode = bundle.defaultMode ?: when {
+            bundle.vpsNodes.isNotEmpty() -> MaskingMode.CHAINING
             hasVps && importedProfiles > 0 -> MaskingMode.CHAINING
             hasVps -> MaskingMode.VLESS_REALITY
             else -> MaskingMode.AMNEZIA_WG
@@ -251,8 +308,12 @@ object AutoConfigBundle {
         SecureStorage.setMaskingMode(targetMode)
 
         val parts = mutableListOf<String>()
-        if (importedProfiles > 0) parts.add("$importedProfiles prof.")
-        if (hasVps) parts.add("VPS")
+        if (bundle.vpsNodes.isNotEmpty()) {
+            parts.add("${bundle.vpsNodes.size} krajów (Server Chaining)")
+        } else {
+            if (importedProfiles > 0) parts.add("$importedProfiles prof.")
+            if (hasVps) parts.add("VPS")
+        }
         val summary = "Auto-konfiguracja (${bundle.name}): ${parts.joinToString(" + ")} • tryb ${targetMode.shortLabel}"
         MemoryLogStore.info(summary)
         return Result.success(summary)
