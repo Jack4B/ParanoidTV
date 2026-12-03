@@ -22,6 +22,7 @@ import com.paranoidtv.app.config.ParanoidConfigBuilder
 import com.paranoidtv.app.model.MaskingMode
 import com.paranoidtv.app.privacy.MemoryLogStore
 import com.paranoidtv.app.storage.SecureStorage
+import com.paranoidtv.app.transfer.AccessStatusChecker
 import com.paranoidtv.app.ui.MainActivity
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
@@ -246,6 +247,16 @@ class ParanoidVpnService :
         if (!ParanoidApplication.awaitLibboxReady(30_000L)) {
             failStart("Przekroczono czas inicjalizacji rdzenia libbox.", settings.killSwitchEnabled)
             return@withLock
+        }
+
+        // Przed otwarciem TUN sprawdź anonimowo status pakietu Auto-Config (fail-open przy braku sieci/serwera)
+        if (!settings.accessStatusUrl.isNullOrBlank() && settings.maskingMode.requiresVps) {
+            val accessStatus = AccessStatusChecker.check(settings.accessStatusUrl, timeoutMs = 2_000)
+            if (accessStatus != null && accessStatus.isBlockedOrExpired) {
+                MemoryLogStore.warn("Odmowa połączenia (${accessStatus.state}): ${accessStatus.displayReason}")
+                failStart(accessStatus.displayReason, allowKillSwitchBlackhole = false)
+                return@withLock
+            }
         }
 
         val generated = ParanoidConfigBuilder.build(

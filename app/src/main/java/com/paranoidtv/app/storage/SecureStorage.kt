@@ -30,6 +30,7 @@ data class ParanoidSettingsState(
     val excludedPackages: Set<String> = emptySet(),
     val vpsConfig: VpsConfig? = null,
     val wgBridgePort: Int = 32000,
+    val accessStatusUrl: String? = null,
 ) {
     val activeProfile: WireGuardProfile?
         get() = profiles.firstOrNull { it.id == selectedProfileId } ?: profiles.firstOrNull()
@@ -58,6 +59,7 @@ object SecureStorage {
     private const val KEY_EXCLUDED_PACKAGES = "excluded_packages"
     private const val KEY_VPS_CONFIG = "vps_config_json"
     private const val KEY_WG_BRIDGE_PORT = "wg_bridge_port"
+    private const val KEY_ACCESS_STATUS_URL = "access_status_url"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -160,6 +162,7 @@ object SecureStorage {
             excludedPackages = p.getStringSet(KEY_EXCLUDED_PACKAGES, emptySet())?.toSet() ?: emptySet(),
             vpsConfig = vpsConfig,
             wgBridgePort = p.getInt(KEY_WG_BRIDGE_PORT, 32000),
+            accessStatusUrl = p.getString(KEY_ACCESS_STATUS_URL, null),
         )
     }
 
@@ -312,6 +315,14 @@ object SecureStorage {
     fun setVpsConfig(config: VpsConfig?) = commit(updateState = { it.copy(vpsConfig = config) }) {
         if (config == null) remove(KEY_VPS_CONFIG)
         else putString(KEY_VPS_CONFIG, json.encodeToString(config))
+    }
+
+    fun setAccessStatusUrl(url: String?) {
+        val clean = url?.trim()?.takeIf { it.isNotEmpty() }
+        commit(updateState = { it.copy(accessStatusUrl = clean) }) {
+            if (clean == null) remove(KEY_ACCESS_STATUS_URL)
+            else putString(KEY_ACCESS_STATUS_URL, clean)
+        }
     }
 
     var startedByUser: Boolean

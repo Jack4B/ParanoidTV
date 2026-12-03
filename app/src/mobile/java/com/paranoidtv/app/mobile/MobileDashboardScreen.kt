@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.paranoidtv.app.BuildConfig
 import com.paranoidtv.app.model.MaskingMode
 import com.paranoidtv.app.storage.SecureStorage
+import com.paranoidtv.app.transfer.AccessStatusChecker
 import com.paranoidtv.app.ui.Routes
 import com.paranoidtv.app.ui.components.ParanoidShieldIcon
 import com.paranoidtv.app.vpn.BatteryOptimizationHelper
@@ -110,6 +111,17 @@ fun MobileDashboardScreen(
     var showDiagDialog by remember { mutableStateOf(false) }
     var diagRunning by remember { mutableStateOf(false) }
     var diagReport by remember { mutableStateOf<TunnelDiagnostics.Report?>(null) }
+    var accessStatus by remember { mutableStateOf<AccessStatusChecker.AccessStatus?>(null) }
+
+    LaunchedEffect(settings.accessStatusUrl, tunnel.status) {
+        val url = settings.accessStatusUrl
+        if (url != null) {
+            val fetched = AccessStatusChecker.check(url, timeoutMs = 2_500)
+            if (fetched != null) accessStatus = fetched
+        } else {
+            accessStatus = null
+        }
+    }
 
     fun launchDiagnostics() {
         showDiagDialog = true
@@ -316,6 +328,40 @@ fun MobileDashboardScreen(
                                 color = MobilePalette.IvoryCtaText,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ── 2b. Access Expiry / Quota / Block Alert Banner ───────────────
+            val blockedAccess = accessStatus?.takeIf { it.isBlockedOrExpired }
+            if (blockedAccess != null) {
+                MobileTechCard(
+                    cornerRadius = 14.dp,
+                    backgroundColor = MobilePalette.DangerBg,
+                    borderColor = MobilePalette.DangerBorder,
+                    topHighlight = false,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SignalDot(color = MobilePalette.Danger, size = 7.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = blockedAccess.alertTitle,
+                                color = MobilePalette.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = blockedAccess.displayReason,
+                                color = MobilePalette.DangerSoft,
+                                fontSize = 11.sp,
                             )
                         }
                     }
@@ -707,6 +753,14 @@ fun MobileDashboardScreen(
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                             )
+                            accessStatus?.activeSummaryOrNull()?.let { summary ->
+                                Text(
+                                    text = summary,
+                                    color = MobilePalette.TextMuted,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
                         }
 
                         // 1-klikowy wbudowany Test poprawności działania

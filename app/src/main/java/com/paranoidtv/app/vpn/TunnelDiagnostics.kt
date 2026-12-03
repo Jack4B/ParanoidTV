@@ -4,6 +4,7 @@ import android.content.Context
 import com.paranoidtv.app.model.CountryCatalog
 import com.paranoidtv.app.model.MaskingMode
 import com.paranoidtv.app.storage.ParanoidSettingsState
+import com.paranoidtv.app.transfer.AccessStatusChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -73,9 +74,15 @@ object TunnelDiagnostics {
             }
             items += CheckItem("Wyjście VPN / IP", detail, status)
         } else {
+            val access = AccessStatusChecker.checkBlocking(settings.accessStatusUrl, timeoutMs = 2_000)
+            val detail = if (access != null && access.isBlockedOrExpired) {
+                access.displayReason
+            } else {
+                "Brak odpowiedzi HTTPS przez tunel — sprawdź profil lub serwer VPS."
+            }
             items += CheckItem(
                 title = "Wyjście VPN / IP",
-                detail = "Brak odpowiedzi HTTPS przez tunel — sprawdź profil lub serwer VPS.",
+                detail = detail,
                 status = CheckStatus.FAIL,
             )
         }

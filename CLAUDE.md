@@ -66,8 +66,9 @@
   - Rozszerzono `CountryCatalog` o 22 kolejne państwa Proton VPN (m.in. `AD` → `🇦🇩 Andora`, `LI`, `MC`, `SM`, `TH`, `VN` — łącznie 75+ państw) oraz dopracowano etykiety `YouTube` / `TLS1.3` w ścieżce Chaining.
   - Dodano płynną animację impulsu światła przesuwającego się wzdłuż aktywnej 3-węzłowej ścieżki Chaining w `MobileRouteTraceBar` oraz ręczny, 1-klikowy przycisk **Sprawdź aktualizacje** w `Opcjach` (zero telemetrii).
   - Utwardzono `DefaultNetworkMonitor` i `ParanoidVpnService` (`v0.5.3`): odfiltrowywanie wyłącznie potwierdzonego `TRANSPORT_VPN` (bez gubienia przejściowych callbacków Wi-Fi/5G przy `null` capabilities), usunięcie zbędnego `setUnderlyingNetworks(null)`, precyzyjne progi `1× RTT` w teście działania oraz wspólny, ręczny **in-app APK updater** (`AppUpdater` + `FileProvider`) działający w 100% z pilota na Android TV (`-tv.apk`) i na telefonie (`-mobile.apk`).
-- [x] **Etap 19 (`v0.6.0` — Server-Side Multi-Country Chaining `vps_nodes[]`):**
+- [x] **Etap 19 (`v0.6.0`–`v0.6.1` — Server-Side Multi-Country Chaining `vps_nodes[]` + komunikaty wygaśnięcia/limitu dostępu):**
   - Dodano obsługę węzłów krajowych `vps_nodes[]` w `AutoConfigBundle`, `WireGuardProfile.vpsExitUri`, `ParanoidConfigBuilder`, `SecureStorage` (deduplikacja wielu krajów dzielących ten sam VPS host:port) oraz `TunnelDiagnostics` — użytkownik przełącza kraje 1 kliknięciem w znanym UI, bez przechowywania prywatnych kluczy WireGuard na urządzeniu i bez narzutu podwójnego szyfrowania na telefonie/TV (pełna zgodność wsteczna z klasycznym `.conf`).
+  - Dodano anonimowy `AccessStatusChecker` (`v0.6.1`) odpytujący `/status/<slot>.json` własnego serwera konfiguracji (zero telemetrii, fail-open): informuje użytkownika wprost na ekranie głównym (Mobile + TV), przy próbie połączenia oraz w teście działania, gdy wygasł okres testowy, wyczerpał się limit GB lub konto zostało zablokowane, a dla aktywnych kont wyświetla datę ważności i pozostały limit.
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -87,4 +88,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: 3 grudnia 2026 (Etapy 0–19 ukończone — Server-Side Multi-Country Chaining `vps_nodes[]` z pełną zgodnością wsteczną `.conf`, wydanie `v0.6.0`)*
+*Ostatnia aktualizacja: 3 grudnia 2026 (Etapy 0–19 ukończone — Server-Side Multi-Country Chaining + komunikaty wygaśnięcia/limitu dostępu w TV i Mobile, wydanie `v0.6.1`)*

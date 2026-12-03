@@ -29,7 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +47,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.paranoidtv.app.BuildConfig
 import com.paranoidtv.app.storage.SecureStorage
+import com.paranoidtv.app.transfer.AccessStatusChecker
 import com.paranoidtv.app.ui.Routes
 import com.paranoidtv.app.ui.components.ParanoidBrandLogo
 import com.paranoidtv.app.ui.components.ParanoidFocusableCard
@@ -81,6 +84,17 @@ fun DashboardScreen(
 
     val activeProfile = settings.activeProfile
     val hasProfileOrVps = activeProfile != null || (settings.maskingMode.requiresVps && settings.vpsConfig != null)
+
+    var accessStatus by remember { mutableStateOf<AccessStatusChecker.AccessStatus?>(null) }
+    LaunchedEffect(settings.accessStatusUrl, tunnel.status) {
+        val url = settings.accessStatusUrl
+        if (url != null) {
+            val fetched = AccessStatusChecker.check(url, timeoutMs = 2_500)
+            if (fetched != null) accessStatus = fetched
+        } else {
+            accessStatus = null
+        }
+    }
 
     val heroTitle = when (tunnel.status) {
         TunnelStatus.STOPPED -> "POŁĄCZ"
@@ -297,24 +311,29 @@ fun DashboardScreen(
                 }
             }
 
-            // Error or missing native libbox.aar banner
-            val noticeText = tunnel.errorMessage ?: if (!BuildConfig.HAS_LIBBOX_NATIVE) {
-                "Tryb podglądu UI (brak app/libs/libbox.aar). Dodaj natywny libbox.aar, aby zestawić tunel VPN."
-            } else {
-                null
-            }
+            // Error, access expiry/quota, or missing native libbox.aar banner
+            val blockedMsg = accessStatus?.takeIf { it.isBlockedOrExpired }?.displayReason
+            val activeAccessNote = accessStatus?.activeSummaryOrNull()
+            val noticeText = blockedMsg
+                ?: tunnel.errorMessage
+                ?: if (!BuildConfig.HAS_LIBBOX_NATIVE) {
+                    "Tryb podglądu UI (brak app/libs/libbox.aar). Dodaj natywny libbox.aar, aby zestawić tunel VPN."
+                } else {
+                    activeAccessNote
+                }
+            val isDangerNotice = blockedMsg != null || tunnel.errorMessage != null
             if (noticeText != null) {
                 Spacer(Modifier.height(14.dp))
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(
-                            if (tunnel.errorMessage != null) ParanoidPalette.StatusDangerContainer
+                            if (isDangerNotice) ParanoidPalette.StatusDangerContainer
                             else ParanoidPalette.SurfaceCard,
                         )
                         .border(
                             1.dp,
-                            if (tunnel.errorMessage != null) ParanoidPalette.StatusDanger.copy(alpha = 0.5f)
+                            if (isDangerNotice) ParanoidPalette.StatusDanger.copy(alpha = 0.5f)
                             else ParanoidPalette.BorderSubtle,
                             RoundedCornerShape(10.dp),
                         )
@@ -325,7 +344,7 @@ fun DashboardScreen(
                     Icon(
                         imageVector = Icons.Default.Warning,
                         contentDescription = null,
-                        tint = if (tunnel.errorMessage != null) ParanoidPalette.StatusDanger else ParanoidPalette.StatusWarn,
+                        tint = if (isDangerNotice) ParanoidPalette.StatusDanger else ParanoidPalette.AccentCyan,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(

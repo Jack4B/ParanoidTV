@@ -155,8 +155,20 @@ object AutoConfigBundle {
 
     fun fetchAndImport(rawUrl: String, passphrase: String? = null): Result<String> {
         val target = parseTarget(rawUrl, passphrase).getOrElse { return Result.failure(it) }
-        val rawPayload = downloadPayload(target.httpUrl).getOrElse { return Result.failure(it) }
-        return importBundlePayload(rawPayload, target.passphrase)
+        val statusUrl = AccessStatusChecker.statusUrlFromBundleUrl(target.httpUrl)
+        val rawPayload = downloadPayload(target.httpUrl).getOrElse { err ->
+            // Jeśli serwer odrzucił pobranie (np. HTTP 404 bo dostęp wygasł/zablokowany), sprawdź dokładny powód
+            val st = AccessStatusChecker.checkBlocking(statusUrl, timeoutMs = 2_000)
+            if (st != null && st.isBlockedOrExpired) {
+                return Result.failure(IllegalArgumentException(st.displayReason))
+            }
+            return Result.failure(err)
+        }
+        return importBundlePayload(rawPayload, target.passphrase).onSuccess {
+            if (statusUrl != null) {
+                SecureStorage.setAccessStatusUrl(statusUrl)
+            }
+        }
     }
 
     fun importBundlePayload(rawPayload: String, passphrase: String? = null): Result<String> {
