@@ -37,7 +37,9 @@ object VpsUriParser {
     }
 
     private fun parseVless(raw: String): Result<VpsConfig> {
-        val uri = runCatching { URI(raw) }.getOrElse {
+        val rawWithoutFragment = raw.substringBefore('#')
+        val rawFragment = if (raw.contains('#')) raw.substringAfter('#') else ""
+        val uri = runCatching { URI(rawWithoutFragment) }.getOrElse {
             return Result.failure(IllegalArgumentException("Nieprawidłowy URI VLESS: ${it.message}"))
         }
         val uuid = uri.userInfo?.trim().orEmpty()
@@ -47,14 +49,27 @@ object VpsUriParser {
             return Result.failure(IllegalArgumentException("Brak UUID lub adresu hosta w URI VLESS."))
         }
         val params = parseQuery(uri.rawQuery)
+        val security = params["security"].orEmpty().trim().lowercase()
+        if (security == "none") {
+            return Result.failure(IllegalArgumentException("Nieszyfrowany VLESS (security=none) jest odrzucany."))
+        }
+        val transportType = params["type"].orEmpty().trim().lowercase()
+        if (transportType.isNotEmpty() && transportType !in setOf("tcp", "raw")) {
+            return Result.failure(
+                IllegalArgumentException("Nieobsługiwany transport VLESS (type=$transportType) — dozwolone: tcp, raw."),
+            )
+        }
         val sni = params["sni"].orEmpty().ifBlank { host }
-        val pbk = params["pbk"].orEmpty()
+        val pbk = params["pbk"].orEmpty().trim()
+        if (security == "reality" && pbk.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Tryb VLESS Reality wymaga parametru pbk (klucz publiczny)."))
+        }
         val sid = params["sid"].orEmpty()
         val fp = params["fp"].orEmpty().ifBlank { "chrome" }
         val flow = params["flow"].orEmpty().let {
             if (it == "xtls-rprx-vision-udp443") "xtls-rprx-vision" else it
         }
-        val label = decodeFragment(uri.rawFragment).ifBlank { "VPS Reality ($host)" }
+        val label = decodeFragment(rawFragment).ifBlank { "VPS Reality ($host)" }
 
         return Result.success(
             VpsConfig(
@@ -79,7 +94,9 @@ object VpsUriParser {
         } else {
             raw
         }
-        val uri = runCatching { URI(normalized) }.getOrElse {
+        val normalizedWithoutFragment = normalized.substringBefore('#')
+        val rawFragment = if (normalized.contains('#')) normalized.substringAfter('#') else ""
+        val uri = runCatching { URI(normalizedWithoutFragment) }.getOrElse {
             return Result.failure(IllegalArgumentException("Nieprawidłowy URI Hysteria2: ${it.message}"))
         }
         val password = decodeComponent(uri.rawUserInfo.orEmpty())
@@ -93,7 +110,7 @@ object VpsUriParser {
         val obfs = params["obfs"].orEmpty()
         val obfsPassword = params["obfs-password"].orEmpty()
         val insecure = params["insecure"] == "1" || params["insecure"].equals("true", ignoreCase = true)
-        val label = decodeFragment(uri.rawFragment).ifBlank { "VPS Hysteria2 ($host)" }
+        val label = decodeFragment(rawFragment).ifBlank { "VPS Hysteria2 ($host)" }
 
         return Result.success(
             VpsConfig(
@@ -124,16 +141,17 @@ object VpsUriParser {
         val (host, port) = WireGuardParser.parseEndpoint(hostPort)
             ?: return Result.failure(IllegalArgumentException("Nieprawidłowy adres host:port w URI Shadowsocks."))
 
-        val decodedUser = if (userPart.contains(':')) {
-            decodeComponent(userPart)
+        val unescapedUser = decodeComponent(userPart)
+        val decodedUser = if (unescapedUser.contains(':')) {
+            unescapedUser
         } else {
             runCatching {
-                val padded = userPart.replace('-', '+').replace('_', '/').let { s ->
+                val padded = unescapedUser.replace('-', '+').replace('_', '/').let { s ->
                     val rem = s.length % 4
                     if (rem == 0) s else s + "=".repeat(4 - rem)
                 }
                 String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
-            }.getOrElse { userPart }
+            }.getOrElse { unescapedUser }
         }
 
         val colon = decodedUser.indexOf(':')

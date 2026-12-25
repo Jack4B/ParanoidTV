@@ -75,4 +75,51 @@ class VpsUriParserTest {
         assertEquals(8443, hy2.port)
         assertEquals("[2001:db8::2]:8443", hy2.endpointDisplay)
     }
+
+    @Test
+    fun acceptsVlessWithUnencodedSpaceInFragmentAndRawTransport() {
+        val uri = "vless://11111111-2222-3333-4444-555555555555@vps.example.com:443" +
+            "?security=reality&pbk=PublicKey123&sni=www.youtube.com&type=raw#Moj VPS"
+        val cfg = VpsUriParser.parse(uri).getOrThrow()
+        assertEquals("Moj VPS", cfg.label)
+        assertEquals("vps.example.com", cfg.host)
+    }
+
+    @Test
+    fun rejectsInsecureOrUnsupportedVlessOptions() {
+        // security=none odrzucane
+        assertTrue(
+            VpsUriParser.parse(
+                "vless://11111111-2222-3333-4444-555555555555@vps.example.com:443?security=none&type=tcp#NoTls",
+            ).isFailure,
+        )
+        // type inne niż brak/tcp/raw (np. ws, grpc, xhttp) odrzucane
+        assertTrue(
+            VpsUriParser.parse(
+                "vless://11111111-2222-3333-4444-555555555555@vps.example.com:443?security=reality&pbk=PK1&type=ws#WS",
+            ).isFailure,
+        )
+        assertTrue(
+            VpsUriParser.parse(
+                "vless://11111111-2222-3333-4444-555555555555@vps.example.com:443?security=reality&pbk=PK1&type=grpc#GRPC",
+            ).isFailure,
+        )
+        // security=reality bez pbk odrzucane
+        assertTrue(
+            VpsUriParser.parse(
+                "vless://11111111-2222-3333-4444-555555555555@vps.example.com:443?security=reality&sni=www.youtube.com&type=tcp#NoPbk",
+            ).isFailure,
+        )
+    }
+
+    @Test
+    fun decodesPercentEncodedPaddingInShadowsocksUserinfo() {
+        val uri = "ss://YWVzLTEyOC1nY206cGFzcw%3D%3D@1.2.3.4:8388#SS"
+        val cfg = VpsUriParser.parse(uri).getOrThrow()
+        assertEquals(VpsProtocol.SHADOWSOCKS, cfg.protocol)
+        assertEquals("aes-128-gcm", cfg.ssMethod)
+        assertEquals("pass", cfg.credential)
+        assertEquals("1.2.3.4", cfg.host)
+        assertEquals(8388, cfg.port)
+    }
 }
