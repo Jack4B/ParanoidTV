@@ -25,9 +25,16 @@ object WireGuardParser {
         }
 
         var currentSection = ""
+        var peerSectionCount = 0
         val interfaceFields = linkedMapOf<String, String>()
         val peerFields = linkedMapOf<String, String>()
+        val addressList = mutableListOf<String>()
+        val dnsList = mutableListOf<String>()
+        val allowedIpsList = mutableListOf<String>()
         val comments = mutableListOf<String>()
+
+        fun splitCsv(value: String): List<String> =
+            value.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
         for (rawLine in cleaned.lines()) {
             val line = rawLine.trim()
@@ -38,6 +45,7 @@ object WireGuardParser {
             }
             if (line.startsWith("[") && line.endsWith("]")) {
                 currentSection = line.substring(1, line.length - 1).trim().lowercase()
+                if (currentSection == "peer") peerSectionCount++
                 continue
             }
             val eqIndex = line.indexOf('=')
@@ -49,8 +57,17 @@ object WireGuardParser {
             val value = rawValue.substringBefore(" #").substringBefore("\t#").trim()
 
             when (currentSection) {
-                "interface" -> interfaceFields[key] = value
-                "peer" -> if (!peerFields.containsKey(key)) peerFields[key] = value
+                "interface" -> when (key) {
+                    "address" -> addressList.addAll(splitCsv(value))
+                    "dns" -> dnsList.addAll(splitCsv(value))
+                    else -> interfaceFields[key] = value
+                }
+                "peer" -> if (peerSectionCount == 1) {
+                    when (key) {
+                        "allowedips" -> allowedIpsList.addAll(splitCsv(value))
+                        else -> if (!peerFields.containsKey(key)) peerFields[key] = value
+                    }
+                }
             }
         }
 
@@ -69,11 +86,7 @@ object WireGuardParser {
             return Result.failure(IllegalArgumentException("Nieprawidłowy format PresharedKey w sekcji [Peer]."))
         }
 
-        val addresses = interfaceFields["address"]
-            ?.split(",")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            .orEmpty()
+        val addresses = addressList.distinct()
         if (addresses.isEmpty()) {
             return Result.failure(IllegalArgumentException("Brak pola Address w sekcji [Interface]."))
         }
@@ -82,19 +95,11 @@ object WireGuardParser {
         val (endpointHost, endpointPort) = parseEndpoint(endpointRaw)
             ?: return Result.failure(IllegalArgumentException("Nieprawidłowy lub brakujący Endpoint w sekcji [Peer]."))
 
-        val dns = interfaceFields["dns"]
-            ?.split(",")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            .orEmpty()
+        val dns = dnsList.distinct()
 
         val mtu = interfaceFields["mtu"]?.toIntOrNull()?.coerceIn(1200, 1500)
 
-        val allowedIps = peerFields["allowedips"]
-            ?.split(",")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?.takeIf { it.isNotEmpty() }
+        val allowedIps = allowedIpsList.distinct().takeIf { it.isNotEmpty() }
             ?: listOf("0.0.0.0/0", "::/0")
 
         val keepalive = peerFields["persistentkeepalive"]?.toIntOrNull()?.coerceIn(5, 120)

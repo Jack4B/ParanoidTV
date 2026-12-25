@@ -146,4 +146,29 @@ class WireGuardParserTest {
         assertEquals("Polska #1", pl1.displayLabelIn(listOf(pl1, de1, pl2)))
         assertEquals("Polska #2", pl2.displayLabelIn(listOf(pl1, de1, pl2)))
     }
+
+    @Test
+    fun accumulatesRepeatedAddressDnsAndAllowedIpsLines() {
+        val multiLineConf = """
+            [Interface]
+            PrivateKey = $validPrivateKey
+            Address = 10.66.7.8/32
+            Address = fd00::8/128
+            DNS = 1.1.1.1
+            DNS = 9.9.9.9, 2606:4700:4700::1111
+
+            [Peer]
+            PublicKey = $validPublicKey
+            Endpoint = 185.159.157.10:51820
+            AllowedIPs = 0.0.0.0/0
+            AllowedIPs = ::/0
+        """.trimIndent()
+
+        val profile = WireGuardParser.parse(multiLineConf, suggestedName = "multi.conf").getOrThrow()
+        assertEquals(listOf("10.66.7.8/32", "fd00::8/128"), profile.addresses)
+        assertEquals("10.66.7.8/32", profile.ipv4Cidr())
+        assertEquals("fd00::8/128", profile.ipv6Cidr())
+        assertEquals(listOf("1.1.1.1", "9.9.9.9", "2606:4700:4700::1111"), profile.dns)
+        assertEquals(listOf("0.0.0.0/0", "::/0"), profile.allowedIps)
+    }
 }
