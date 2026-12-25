@@ -1,11 +1,10 @@
 package com.paranoidtv.app.transfer
 
+import com.paranoidtv.app.privacy.HttpPrivacy
 import com.paranoidtv.app.vpn.TunnelStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Locale
 
 /**
@@ -76,7 +75,7 @@ object AccessStatusChecker {
     fun checkBlocking(statusUrl: String?, timeoutMs: Int = 2_500): AccessStatus? {
         val url = statusUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: return null
         return runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            val conn = HttpPrivacy.openNeutralHttpConnection(url).apply {
                 requestMethod = "GET"
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs

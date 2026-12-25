@@ -7,9 +7,8 @@ import com.paranoidtv.app.storage.ParanoidSettingsState
 import com.paranoidtv.app.transfer.AccessStatusChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
+import com.paranoidtv.app.privacy.HttpPrivacy
 import java.net.InetAddress
-import java.net.URL
 
 /**
  * Wbudowany test poprawności działania VPN / Chaining / Maskowania / IPv6 / DNS / Push.
@@ -207,15 +206,14 @@ object TunnelDiagnostics {
         )
     }
 
-    private fun fetchCloudflareTrace(): Map<String, String>? = runCatching {
-        val conn = (URL("https://1.1.1.1/cdn-cgi/trace").openConnection() as HttpURLConnection).apply {
+    internal fun fetchCloudflareTrace(traceUrl: String = "https://1.1.1.1/cdn-cgi/trace"): Map<String, String>? = runCatching {
+        val conn = HttpPrivacy.openNeutralHttpConnection(traceUrl).apply {
             requestMethod = "GET"
             connectTimeout = 4_500
             readTimeout = 4_500
             useCaches = false
             setRequestProperty("Cache-Control", "no-store")
             setRequestProperty("Connection", "close")
-            setRequestProperty("User-Agent", "ParanoidVPN-Diag/1")
         }
         try {
             if (conn.responseCode !in 200..299) return@runCatching null
@@ -283,8 +281,8 @@ object TunnelDiagnostics {
      * Zwraca true WYŁĄCZNIE wtedy, gdy serwer IPv6 realnie odpowie (HTTP 200) po pełnym TLS handshake.
      * Dzięki temu lokalny stos TUN `mixed` z regułą `ip_version: 6 -> reject` nie wywołuje fałszywych alarmów.
      */
-    private fun probeRealIpv6HttpLeak(): Boolean = runCatching {
-        val conn = (URL("https://[2606:4700:4700::1111]/cdn-cgi/trace").openConnection() as HttpURLConnection).apply {
+    internal fun probeRealIpv6HttpLeak(probeUrl: String = "https://[2606:4700:4700::1111]/cdn-cgi/trace"): Boolean = runCatching {
+        val conn = HttpPrivacy.openNeutralHttpConnection(probeUrl).apply {
             requestMethod = "GET"
             connectTimeout = 1_800
             readTimeout = 1_800

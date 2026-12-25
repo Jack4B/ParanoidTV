@@ -8,12 +8,12 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.paranoidtv.app.BuildConfig
+import com.paranoidtv.app.privacy.HttpPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
 import java.net.URL
 
 /**
@@ -47,8 +47,8 @@ object AppUpdater {
         checkViaApi() ?: checkViaRedirect()
     }
 
-    private fun checkViaApi(): ReleaseInfo? = runCatching {
-        val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+    internal fun checkViaApi(apiUrl: String = LATEST_RELEASE_API): ReleaseInfo? = runCatching {
+        val conn = HttpPrivacy.openNeutralHttpConnection(apiUrl).apply {
             requestMethod = "GET"
             connectTimeout = 6_000
             readTimeout = 6_000
@@ -95,8 +95,8 @@ object AppUpdater {
      * Fallback odporny na limit zapytań REST API GitHub (HTTP 403 ze współdzielonych IP VPN):
      * odczytuje nagłówek `Location` z przekierowania `github.com/.../releases/latest -> .../tag/vX.Y.Z`.
      */
-    private fun checkViaRedirect(): ReleaseInfo? = runCatching {
-        val conn = (URL(LATEST_RELEASE_WEB).openConnection() as HttpURLConnection).apply {
+    internal fun checkViaRedirect(webUrl: String = LATEST_RELEASE_WEB): ReleaseInfo? = runCatching {
+        val conn = HttpPrivacy.openNeutralHttpConnection(webUrl).apply {
             requestMethod = "HEAD"
             instanceFollowRedirects = false
             connectTimeout = 6_000
@@ -210,10 +210,10 @@ object AppUpdater {
         }
     }
 
-    private fun downloadWithRedirects(initialUrl: String, target: File, onProgress: (Int) -> Unit) {
+    internal fun downloadWithRedirects(initialUrl: String, target: File, onProgress: (Int) -> Unit) {
         var currentUrl = initialUrl
         for (hop in 0 until 6) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            val conn = HttpPrivacy.openNeutralHttpConnection(currentUrl).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = false
                 connectTimeout = 12_000

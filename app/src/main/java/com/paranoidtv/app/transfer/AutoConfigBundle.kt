@@ -7,12 +7,11 @@ import com.paranoidtv.app.model.CountryCatalog
 import com.paranoidtv.app.model.DohProvider
 import com.paranoidtv.app.model.MaskingMode
 import com.paranoidtv.app.model.WireGuardProfile
+import com.paranoidtv.app.privacy.HttpPrivacy
 import com.paranoidtv.app.privacy.MemoryLogStore
 import com.paranoidtv.app.storage.SecureStorage
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -424,10 +423,10 @@ object AutoConfigBundle {
 
     internal var payloadDownloaderForTest: ((String) -> Result<String>)? = null
 
-    private fun downloadPayload(httpUrl: String): Result<String> {
+    internal fun downloadPayload(httpUrl: String): Result<String> {
         payloadDownloaderForTest?.let { return it(httpUrl) }
         return runCatching {
-            val conn = (URL(httpUrl).openConnection() as HttpURLConnection).apply {
+            val conn = HttpPrivacy.openNeutralHttpConnection(httpUrl).apply {
                 requestMethod = "GET"
                 connectTimeout = 8_000
                 readTimeout = 10_000
