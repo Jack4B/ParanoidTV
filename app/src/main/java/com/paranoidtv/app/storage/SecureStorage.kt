@@ -312,9 +312,14 @@ object SecureStorage {
         putStringSet(KEY_EXCLUDED_PACKAGES, excludedPackages)
     }
 
-    fun setVpsConfig(config: VpsConfig?) = commit(updateState = { it.copy(vpsConfig = config) }) {
+    internal fun withUpdatedVpsConfig(state: ParanoidSettingsState, config: VpsConfig?): ParanoidSettingsState =
+        state.copy(vpsConfig = config, accessStatusUrl = null)
+
+    fun setVpsConfig(config: VpsConfig?) = commit(updateState = { withUpdatedVpsConfig(it, config) }) {
         if (config == null) remove(KEY_VPS_CONFIG)
         else putString(KEY_VPS_CONFIG, json.encodeToString(config))
+        // Ustawienie własnego VPS lub usunięcie VPS zawsze czyści stary URL statusu z poprzedniego pakietu
+        remove(KEY_ACCESS_STATUS_URL)
     }
 
     fun setAccessStatusUrl(url: String?) {

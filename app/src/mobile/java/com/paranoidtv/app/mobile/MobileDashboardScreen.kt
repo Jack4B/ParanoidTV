@@ -112,14 +112,16 @@ fun MobileDashboardScreen(
     var diagRunning by remember { mutableStateOf(false) }
     var diagReport by remember { mutableStateOf<TunnelDiagnostics.Report?>(null) }
     var accessStatus by remember { mutableStateOf<AccessStatusChecker.AccessStatus?>(null) }
+    var checkingAccessStatus by remember { mutableStateOf(false) }
 
+    // Automatyczne sprawdzenie statusu WYŁĄCZNIE przez aktywny tunel VPN (STARTED)
     LaunchedEffect(settings.accessStatusUrl, tunnel.status) {
         val url = settings.accessStatusUrl
-        if (url != null) {
+        if (url == null) {
+            accessStatus = null
+        } else if (AccessStatusChecker.shouldAutoCheck(tunnel.status)) {
             val fetched = AccessStatusChecker.check(url, timeoutMs = 2_500)
             if (fetched != null) accessStatus = fetched
-        } else {
-            accessStatus = null
         }
     }
 
@@ -759,6 +761,23 @@ fun MobileDashboardScreen(
                                     color = MobilePalette.TextMuted,
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                            if (!settings.accessStatusUrl.isNullOrBlank() && !isConnected) {
+                                Text(
+                                    text = if (checkingAccessStatus) "Sprawdzam status pakietu…" else "Sprawdź status pakietu (poza tunelem) ›",
+                                    color = MobilePalette.TextSecondary,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.clickable(enabled = !checkingAccessStatus) {
+                                        val url = settings.accessStatusUrl ?: return@clickable
+                                        checkingAccessStatus = true
+                                        scope.launch {
+                                            val fetched = AccessStatusChecker.check(url, timeoutMs = 2_500)
+                                            if (fetched != null) accessStatus = fetched
+                                            checkingAccessStatus = false
+                                        }
+                                    },
                                 )
                             }
                         }

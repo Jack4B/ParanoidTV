@@ -1,11 +1,22 @@
 package com.paranoidtv.app
 
+import com.paranoidtv.app.model.VpsConfig
+import com.paranoidtv.app.model.VpsProtocol
+import com.paranoidtv.app.storage.ParanoidSettingsState
+import com.paranoidtv.app.storage.SecureStorage
 import com.paranoidtv.app.transfer.AccessStatusChecker
+import com.paranoidtv.app.vpn.TunnelStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 class AccessStatusCheckerTest {
 
@@ -38,5 +49,71 @@ class AccessStatusCheckerTest {
         )!!
         assertTrue(quota.isBlockedOrExpired)
         assertEquals(AccessStatusChecker.State.QUOTA, quota.state)
+    }
+
+    @Test
+    fun autoCheckIsOnlyAllowedWhileTunnelIsStarted() {
+        assertTrue(AccessStatusChecker.shouldAutoCheck(TunnelStatus.STARTED))
+        assertFalse(AccessStatusChecker.shouldAutoCheck(TunnelStatus.STOPPED))
+        assertFalse(AccessStatusChecker.shouldAutoCheck(TunnelStatus.STARTING))
+        assertFalse(AccessStatusChecker.shouldAutoCheck(TunnelStatus.STOPPING))
+        assertFalse(AccessStatusChecker.shouldAutoCheck(TunnelStatus.KILL_SWITCH_BLOCKED))
+    }
+
+    @Test
+    fun statusRequestDoesNotSendFingerprintingParanoidUserAgent() {
+        val receivedUa = AtomicReference<String>("")
+        val serverSocket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val worker = thread(isDaemon = true) {
+            runCatching {
+                serverSocket.accept().use { client ->
+                    client.soTimeout = 2_000
+                    val reader = BufferedReader(InputStreamReader(client.getInputStream()))
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (line.startsWith("User-Agent:", ignoreCase = true)) {
+                            receivedUa.set(line.substringAfter(':').trim())
+                        }
+                    }
+                    val body = """{"status":"active","expires_at":null,"traffic_used_gb":0,"traffic_limit_gb":0,"reason":null}"""
+                    val response = "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: application/json\r\n" +
+                        "Content-Length: ${body.toByteArray().size}\r\n" +
+                        "Connection: close\r\n\r\n" +
+                        body
+                    client.getOutputStream().write(response.toByteArray())
+                    client.getOutputStream().flush()
+                }
+            }
+        }
+        try {
+            val url = "http://127.0.0.1:${serverSocket.localPort}/status/0123456789abcdef.json"
+            val status = AccessStatusChecker.checkBlocking(url, timeoutMs = 2_000)
+            worker.join(2_000)
+            assertEquals(AccessStatusChecker.State.ACTIVE, status?.state)
+            assertFalse(
+                "User-Agent must not contain ParanoidVPN fingerprint, was: ${receivedUa.get()}",
+                receivedUa.get().contains("ParanoidVPN", ignoreCase = true),
+            )
+        } finally {
+            runCatching { serverSocket.close() }
+        }
+    }
+
+    @Test
+    fun updatingOrClearingVpsConfigClearsAccessStatusUrl() {
+        val initial = ParanoidSettingsState(
+            accessStatusUrl = "http://203.0.113.10:8443/status/0123456789abcdef.json",
+        )
+        val customVps = VpsConfig(
+            protocol = VpsProtocol.VLESS_REALITY,
+            label = "Custom",
+            host = "198.51.100.1",
+            port = 443,
+            credential = "11111111-1111-1111-1111-111111111111",
+        )
+        assertNull(SecureStorage.withUpdatedVpsConfig(initial, customVps).accessStatusUrl)
+        assertNull(SecureStorage.withUpdatedVpsConfig(initial, null).accessStatusUrl)
     }
 }

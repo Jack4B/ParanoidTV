@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import com.paranoidtv.app.ui.theme.ParanoidPalette
 import com.paranoidtv.app.vpn.TunnelStateHolder
 import com.paranoidtv.app.vpn.TunnelStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Ekran główny (Dashboard) odwzorowujący makietę ParanoidTV:
@@ -85,14 +87,18 @@ fun DashboardScreen(
     val activeProfile = settings.activeProfile
     val hasProfileOrVps = activeProfile != null || (settings.maskingMode.requiresVps && settings.vpsConfig != null)
 
+    val scope = rememberCoroutineScope()
     var accessStatus by remember { mutableStateOf<AccessStatusChecker.AccessStatus?>(null) }
+    var checkingAccessStatus by remember { mutableStateOf(false) }
+
+    // Automatyczne sprawdzenie statusu WYŁĄCZNIE przez aktywny tunel VPN (STARTED)
     LaunchedEffect(settings.accessStatusUrl, tunnel.status) {
         val url = settings.accessStatusUrl
-        if (url != null) {
+        if (url == null) {
+            accessStatus = null
+        } else if (AccessStatusChecker.shouldAutoCheck(tunnel.status)) {
             val fetched = AccessStatusChecker.check(url, timeoutMs = 2_500)
             if (fetched != null) accessStatus = fetched
-        } else {
-            accessStatus = null
         }
     }
 
@@ -304,6 +310,35 @@ fun DashboardScreen(
                                 text = "Wyłącz blokadę Kill Switch",
                                 color = ParanoidPalette.TextPrimary,
                                 fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+
+                if (!settings.accessStatusUrl.isNullOrBlank() && tunnel.status != TunnelStatus.STARTED) {
+                    ParanoidFocusableCard(
+                        onClick = {
+                            if (checkingAccessStatus) return@ParanoidFocusableCard
+                            val url = settings.accessStatusUrl ?: return@ParanoidFocusableCard
+                            checkingAccessStatus = true
+                            scope.launch {
+                                val fetched = AccessStatusChecker.check(url, timeoutMs = 2_500)
+                                if (fetched != null) accessStatus = fetched
+                                checkingAccessStatus = false
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = ParanoidPalette.SurfaceCard,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (checkingAccessStatus) "Sprawdzam status…" else "Sprawdź status pakietu",
+                                color = ParanoidPalette.TextSecondary,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                             )
                         }

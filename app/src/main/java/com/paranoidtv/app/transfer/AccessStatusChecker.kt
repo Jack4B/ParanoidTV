@@ -1,5 +1,6 @@
 package com.paranoidtv.app.transfer
 
+import com.paranoidtv.app.vpn.TunnelStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -8,12 +9,14 @@ import java.net.URL
 import java.util.Locale
 
 /**
- * Lekki, anonimowy podgląd statusu dostępu pakietu Auto-Config (`/status/<slot>.json`).
- * Zero telemetrii i zero identyfikatorów urządzenia — odpytuje wyłącznie własny serwer
- * konfiguracji, aby poinformować użytkownika, gdy skończy się okres testowy, limit GB
- * lub dostęp zostanie zablokowany przez administratora.
+ * Lekki, informacyjny podgląd statusu dostępu pakietu Auto-Config (`/status/<slot>.json`).
+ * Status jest niepodpisany, więc służy wyłącznie do informacji i nigdy nie blokuje połączenia VPN.
+ * Automatyczne zapytania są dozwolone wyłącznie przy aktywnym tunelu (`TunnelStatus.STARTED`).
  */
 object AccessStatusChecker {
+
+    /** Automatyczne odpytywanie statusu jest dozwolone wyłącznie przez aktywny tunel VPN. */
+    fun shouldAutoCheck(status: TunnelStatus): Boolean = status == TunnelStatus.STARTED
 
     enum class State { ACTIVE, EXPIRED, QUOTA, BLOCKED }
 
@@ -79,7 +82,6 @@ object AccessStatusChecker {
                 readTimeout = timeoutMs
                 useCaches = false
                 setRequestProperty("Cache-Control", "no-store")
-                setRequestProperty("User-Agent", "ParanoidVPN-Status/1")
             }
             try {
                 if (conn.responseCode !in 200..299) return@runCatching null

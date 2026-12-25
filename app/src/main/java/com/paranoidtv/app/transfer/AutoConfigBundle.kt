@@ -360,7 +360,6 @@ object AutoConfigBundle {
             connectTimeout = 8_000
             readTimeout = 10_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "ParanoidVPN-AutoConfig/1")
         }
         try {
             val code = conn.responseCode
