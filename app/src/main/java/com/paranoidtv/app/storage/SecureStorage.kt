@@ -73,6 +73,8 @@ object SecureStorage {
     @Volatile
     private var prefs: SharedPreferences? = null
 
+    private val stateLock = Any()
+
     private val _state = MutableStateFlow(ParanoidSettingsState())
     val state: StateFlow<ParanoidSettingsState> = _state.asStateFlow()
 
@@ -125,7 +127,7 @@ object SecureStorage {
 
     fun init(context: Context) {
         if (prefs != null) return
-        synchronized(this) {
+        synchronized(stateLock) {
             if (prefs != null) return
             val appCtx = context.applicationContext
             val outcome = openPrefsWithRetries(openAttempt = { createEncryptedPrefs(appCtx) })
@@ -142,11 +144,23 @@ object SecureStorage {
         }
     }
 
+    internal fun initForTest(testPrefs: SharedPreferences) {
+        synchronized(stateLock) {
+            prefs = testPrefs
+            _vaultError.value = null
+            _state.value = readState(testPrefs)
+        }
+    }
+
+    internal fun flushDiskWritesForTest() {
+        ioExecutor.submit {}.get()
+    }
+
     /**
      * Ponawia próbę otwarcia zaszyfrowanego magazynu bez kasowania danych.
      * Zwraca `true`, jeśli magazyn Keystore został poprawnie otwarty.
      */
-    fun retryOpenVault(context: Context): Boolean = synchronized(this) {
+    fun retryOpenVault(context: Context): Boolean = synchronized(stateLock) {
         val appCtx = context.applicationContext
         val outcome = openPrefsWithRetries(openAttempt = { createEncryptedPrefs(appCtx) })
         if (!outcome.usingFallback) {
@@ -167,7 +181,7 @@ object SecureStorage {
     /**
      * Kasuje uszkodzony magazyn i klucz MasterKey WYŁĄCZNIE po świadomej zgodzie użytkownika w UI.
      */
-    fun resetVaultWithUserConsent(context: Context): Result<Unit> = synchronized(this) {
+    fun resetVaultWithUserConsent(context: Context): Result<Unit> = synchronized(stateLock) {
         val appCtx = context.applicationContext
         MemoryLogStore.warn("Użytkownik potwierdził reset zaszyfrowanego magazynu Keystore.")
         runCatching { appCtx.deleteSharedPreferences(PREFS_NAME) }
@@ -207,7 +221,7 @@ object SecureStorage {
 
     private fun requirePrefs(): SharedPreferences {
         prefs?.let { return it }
-        synchronized(this) {
+        synchronized(stateLock) {
             prefs?.let { return it }
             val fallback = InMemorySharedPreferences()
             prefs = fallback
@@ -258,15 +272,25 @@ object SecureStorage {
         Thread(r, "paranoid-vault-io").apply { isDaemon = true }
     }
 
+    /**
+     * Atomowo wylicza kolejny stan i w tej samej sekcji krytycznej kolejkuje zapis do
+     * jednowątkowego [ioExecutor], dzięki czemu kolejność zapisów na dysk ściśle odpowiada
+     * kolejności stanów w [state].
+     */
     private fun commit(
         updateState: (ParanoidSettingsState) -> ParanoidSettingsState,
-        edit: SharedPreferences.Editor.() -> Unit,
-    ) {
+        edit: SharedPreferences.Editor.(prev: ParanoidSettingsState, next: ParanoidSettingsState) -> Unit,
+    ): ParanoidSettingsState = synchronized(stateLock) {
         val p = requirePrefs()
-        _state.value = updateState(_state.value)
+        val prev = _state.value
+        val next = updateState(prev)
+        _state.value = next
         ioExecutor.execute {
-            runCatching { p.edit().apply(edit).apply() }
+            runCatching {
+                p.edit().apply { edit(prev, next) }.apply()
+            }
         }
+        next
     }
 
     internal fun isSameServerProfile(a: WireGuardProfile, b: WireGuardProfile): Boolean {
@@ -377,7 +401,6 @@ object SecureStorage {
         accessStatusUrl: String? = null,
         updateAccessStatusUrl: Boolean = false,
     ) {
-        var nextSnapshot: ParanoidSettingsState? = null
         commit(
             updateState = { prev ->
                 mergeBundleIntoState(
@@ -390,10 +413,9 @@ object SecureStorage {
                     maskingMode = maskingMode,
                     accessStatusUrl = accessStatusUrl,
                     updateAccessStatusUrl = updateAccessStatusUrl,
-                ).also { nextSnapshot = it }
+                )
             },
-        ) {
-            val snap = nextSnapshot ?: return@commit
+        ) { _, snap ->
             putString(KEY_PROFILES, json.encodeToString(snap.profiles))
             if (snap.selectedProfileId != null) putString(KEY_SELECTED_PROFILE, snap.selectedProfileId)
             else remove(KEY_SELECTED_PROFILE)
@@ -409,119 +431,149 @@ object SecureStorage {
     }
 
     /**
-     * Dodaje profil lub aktualizuje istniejący w miejscu (zero duplikatów typu „2× Polska”
-     * po odświeżeniu pakietu Auto-Config lub ponownym imporcie tego samego pliku `.conf`).
+     * Atomowo dodaje profil lub aktualizuje istniejący w miejscu (zero utraconych zapisów przy
+     * współbieżnych wywołaniach i gwarancja zgodnej kolejności stanów na dysku).
      */
     fun addProfile(profile: WireGuardProfile, select: Boolean = true): WireGuardProfile {
         val cleanName = profile.name.trim().replace(Regex("""\s+#\d+$"""), "").trim().ifEmpty { profile.name }
-        val existingIdx = current.profiles.indexOfFirst { isSameServerProfile(it, profile) }
+        var storedRef: WireGuardProfile = profile.copy(name = cleanName)
 
-        val stored: WireGuardProfile
-        val updated: List<WireGuardProfile>
-        if (existingIdx >= 0) {
-            val existing = current.profiles[existingIdx]
-            stored = profile.copy(id = existing.id, name = cleanName)
-            updated = current.profiles.toMutableList().apply { set(existingIdx, stored) }
-        } else {
-            stored = profile.copy(name = cleanName)
-            updated = current.profiles + stored
-        }
-
-        val nextSelected = if (select || current.selectedProfileId == null) stored.id else current.selectedProfileId
-        val nextMode = if (stored.hasNativeAmneziaParams && current.maskingMode == MaskingMode.OFF) {
-            MaskingMode.AMNEZIA_WG
-        } else {
-            current.maskingMode
-        }
-        val prevMode = current.maskingMode
         commit(
-            updateState = {
-                it.copy(
+            updateState = { prev ->
+                val existingIdx = prev.profiles.indexOfFirst { isSameServerProfile(it, profile) }
+                val stored: WireGuardProfile
+                val updated: List<WireGuardProfile>
+                if (existingIdx >= 0) {
+                    val existing = prev.profiles[existingIdx]
+                    stored = profile.copy(id = existing.id, name = cleanName)
+                    updated = prev.profiles.toMutableList().apply { set(existingIdx, stored) }
+                } else {
+                    stored = profile.copy(name = cleanName)
+                    updated = prev.profiles + stored
+                }
+                storedRef = stored
+
+                val nextSelected = if (select || prev.selectedProfileId == null) stored.id else prev.selectedProfileId
+                val nextMode = if (stored.hasNativeAmneziaParams && prev.maskingMode == MaskingMode.OFF) {
+                    MaskingMode.AMNEZIA_WG
+                } else {
+                    prev.maskingMode
+                }
+                prev.copy(
                     profiles = updated,
                     selectedProfileId = nextSelected,
                     maskingMode = nextMode,
                 )
             },
-        ) {
-            putString(KEY_PROFILES, json.encodeToString(updated))
-            if (nextSelected != null) putString(KEY_SELECTED_PROFILE, nextSelected)
-            if (nextMode != prevMode) putString(KEY_MASKING_MODE, nextMode.id)
+        ) { prev, next ->
+            putString(KEY_PROFILES, json.encodeToString(next.profiles))
+            if (next.selectedProfileId != null) putString(KEY_SELECTED_PROFILE, next.selectedProfileId)
+            if (next.maskingMode != prev.maskingMode) putString(KEY_MASKING_MODE, next.maskingMode.id)
         }
-        return stored
+        return storedRef
     }
 
     fun selectProfile(profileId: String) {
-        if (current.profiles.none { it.id == profileId }) return
-        commit(updateState = { it.copy(selectedProfileId = profileId) }) {
-            putString(KEY_SELECTED_PROFILE, profileId)
+        commit(
+            updateState = { prev ->
+                if (prev.profiles.none { it.id == profileId }) prev
+                else prev.copy(selectedProfileId = profileId)
+            },
+        ) { prev, next ->
+            if (next.selectedProfileId != prev.selectedProfileId && next.selectedProfileId != null) {
+                putString(KEY_SELECTED_PROFILE, next.selectedProfileId)
+            }
         }
     }
 
     fun deleteProfile(profileId: String) {
-        val remaining = current.profiles.filterNot { it.id == profileId }
-        val nextSelected = if (current.selectedProfileId == profileId) {
-            remaining.firstOrNull()?.id
-        } else {
-            current.selectedProfileId
-        }
-        commit(updateState = { it.copy(profiles = remaining, selectedProfileId = nextSelected) }) {
-            putString(KEY_PROFILES, json.encodeToString(remaining))
-            if (nextSelected != null) putString(KEY_SELECTED_PROFILE, nextSelected)
+        commit(
+            updateState = { prev ->
+                val remaining = prev.profiles.filterNot { it.id == profileId }
+                val nextSelected = if (prev.selectedProfileId == profileId) {
+                    remaining.firstOrNull()?.id
+                } else {
+                    prev.selectedProfileId
+                }
+                prev.copy(profiles = remaining, selectedProfileId = nextSelected)
+            },
+        ) { _, next ->
+            putString(KEY_PROFILES, json.encodeToString(next.profiles))
+            if (next.selectedProfileId != null) putString(KEY_SELECTED_PROFILE, next.selectedProfileId)
             else remove(KEY_SELECTED_PROFILE)
         }
     }
 
-    fun setMaskingMode(mode: MaskingMode) = commit(updateState = { it.copy(maskingMode = mode) }) {
-        putString(KEY_MASKING_MODE, mode.id)
+    fun setMaskingMode(mode: MaskingMode) {
+        commit(updateState = { it.copy(maskingMode = mode) }) { _, next ->
+            putString(KEY_MASKING_MODE, next.maskingMode.id)
+        }
     }
 
-    fun setDohProvider(provider: DohProvider) = commit(updateState = { it.copy(dohProvider = provider) }) {
-        putString(KEY_DOH_PROVIDER, provider.id)
+    fun setDohProvider(provider: DohProvider) {
+        commit(updateState = { it.copy(dohProvider = provider) }) { _, next ->
+            putString(KEY_DOH_PROVIDER, next.dohProvider.id)
+        }
     }
 
-    fun setKillSwitch(enabled: Boolean) = commit(updateState = { it.copy(killSwitchEnabled = enabled) }) {
-        putBoolean(KEY_KILL_SWITCH, enabled)
+    fun setKillSwitch(enabled: Boolean) {
+        commit(updateState = { it.copy(killSwitchEnabled = enabled) }) { _, next ->
+            putBoolean(KEY_KILL_SWITCH, next.killSwitchEnabled)
+        }
     }
 
-    fun setBlockIpv6(enabled: Boolean) = commit(updateState = { it.copy(blockIpv6 = enabled) }) {
-        putBoolean(KEY_BLOCK_IPV6, enabled)
+    fun setBlockIpv6(enabled: Boolean) {
+        commit(updateState = { it.copy(blockIpv6 = enabled) }) { _, next ->
+            putBoolean(KEY_BLOCK_IPV6, next.blockIpv6)
+        }
     }
 
     fun setMtu(mtu: Int) {
         val clamped = mtu.coerceIn(1200, 1500)
-        commit(updateState = { it.copy(mtu = clamped) }) { putInt(KEY_MTU, clamped) }
+        commit(updateState = { it.copy(mtu = clamped) }) { _, next ->
+            putInt(KEY_MTU, next.mtu)
+        }
     }
 
-    fun setBypassLan(enabled: Boolean) = commit(updateState = { it.copy(bypassLan = enabled) }) {
-        putBoolean(KEY_BYPASS_LAN, enabled)
+    fun setBypassLan(enabled: Boolean) {
+        commit(updateState = { it.copy(bypassLan = enabled) }) { _, next ->
+            putBoolean(KEY_BYPASS_LAN, next.bypassLan)
+        }
     }
 
-    fun setAutoConnectOnBoot(enabled: Boolean) = commit(updateState = { it.copy(autoConnectOnBoot = enabled) }) {
-        putBoolean(KEY_AUTO_CONNECT, enabled)
+    fun setAutoConnectOnBoot(enabled: Boolean) {
+        commit(updateState = { it.copy(autoConnectOnBoot = enabled) }) { _, next ->
+            putBoolean(KEY_AUTO_CONNECT, next.autoConnectOnBoot)
+        }
     }
 
-    fun setSplitTunneling(enabled: Boolean, excludedPackages: Set<String>) = commit(
-        updateState = { it.copy(splitTunnelingEnabled = enabled, excludedPackages = excludedPackages.toSet()) },
-    ) {
-        putBoolean(KEY_SPLIT_TUNNEL_ENABLED, enabled)
-        putStringSet(KEY_EXCLUDED_PACKAGES, excludedPackages)
+    fun setSplitTunneling(enabled: Boolean, excludedPackages: Set<String>) {
+        val frozen = excludedPackages.toSet()
+        commit(
+            updateState = { it.copy(splitTunnelingEnabled = enabled, excludedPackages = frozen) },
+        ) { _, next ->
+            putBoolean(KEY_SPLIT_TUNNEL_ENABLED, next.splitTunnelingEnabled)
+            putStringSet(KEY_EXCLUDED_PACKAGES, next.excludedPackages)
+        }
     }
 
     internal fun withUpdatedVpsConfig(state: ParanoidSettingsState, config: VpsConfig?): ParanoidSettingsState =
         state.copy(vpsConfig = config, accessStatusUrl = null)
 
-    fun setVpsConfig(config: VpsConfig?) = commit(updateState = { withUpdatedVpsConfig(it, config) }) {
-        if (config == null) remove(KEY_VPS_CONFIG)
-        else putString(KEY_VPS_CONFIG, json.encodeToString(config))
-        // Ustawienie własnego VPS lub usunięcie VPS zawsze czyści stary URL statusu z poprzedniego pakietu
-        remove(KEY_ACCESS_STATUS_URL)
+    fun setVpsConfig(config: VpsConfig?) {
+        commit(updateState = { withUpdatedVpsConfig(it, config) }) { _, next ->
+            if (next.vpsConfig == null) remove(KEY_VPS_CONFIG)
+            else putString(KEY_VPS_CONFIG, json.encodeToString(next.vpsConfig))
+            // Ustawienie własnego VPS lub usunięcie VPS zawsze czyści stary URL statusu z poprzedniego pakietu
+            remove(KEY_ACCESS_STATUS_URL)
+        }
     }
 
     fun setAccessStatusUrl(url: String?) {
         val clean = url?.trim()?.takeIf { it.isNotEmpty() }
-        commit(updateState = { it.copy(accessStatusUrl = clean) }) {
-            if (clean == null) remove(KEY_ACCESS_STATUS_URL)
-            else putString(KEY_ACCESS_STATUS_URL, clean)
+        commit(updateState = { it.copy(accessStatusUrl = clean) }) { _, next ->
+            if (next.accessStatusUrl == null) remove(KEY_ACCESS_STATUS_URL)
+            else putString(KEY_ACCESS_STATUS_URL, next.accessStatusUrl)
         }
     }
 

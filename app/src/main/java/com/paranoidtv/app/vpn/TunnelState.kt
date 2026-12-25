@@ -4,6 +4,7 @@ import com.paranoidtv.app.model.MaskingMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 enum class TunnelStatus {
     STOPPED,
@@ -42,7 +43,7 @@ object TunnelStateHolder {
     val current: TunnelState get() = _state.value
 
     fun update(transform: (TunnelState) -> TunnelState) {
-        _state.value = transform(_state.value)
+        _state.update(transform)
     }
 
     fun recordTrafficSample(upTotal: Long, downTotal: Long, upBps: Long, downBps: Long) {
