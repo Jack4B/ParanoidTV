@@ -27,5 +27,9 @@ data class VpsConfig(
     val insecure: Boolean = false,
     val rawUri: String = "",
 ) {
-    val endpointDisplay: String get() = "$host:$port"
+    val endpointDisplay: String
+        get() {
+            val bare = host.trim().removeSurrounding("[", "]")
+            return if (bare.contains(':')) "[$bare]:$port" else "$bare:$port"
+        }
 }

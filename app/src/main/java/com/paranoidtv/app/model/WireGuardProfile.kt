@@ -60,7 +60,11 @@ data class WireGuardProfile(
     val bundleSource: String? = null,
 ) {
     val isServerChained: Boolean get() = !vpsExitUri.isNullOrBlank()
-    val endpointDisplay: String get() = "$endpointHost:$endpointPort"
+    val endpointDisplay: String
+        get() {
+            val bare = endpointHost.trim().removeSurrounding("[", "]")
+            return if (bare.contains(':')) "[$bare]:$endpointPort" else "$bare:$endpointPort"
+        }
 
     /** Rozpoznany kraj (działa również wstecznie dla wcześniej zapisanych profili). */
     val resolvedCountry: String

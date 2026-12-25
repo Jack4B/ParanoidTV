@@ -361,7 +361,7 @@ object ParanoidConfigBuilder {
             appendLine("PublicKey = ${profile.publicKey}")
             profile.presharedKey?.let { appendLine("PresharedKey = $it") }
             appendLine("AllowedIPs = 0.0.0.0/0")
-            appendLine("Endpoint = ${profile.endpointHost}:${profile.endpointPort}")
+            appendLine("Endpoint = ${profile.endpointDisplay}")
             appendLine("PersistentKeepalive = ${profile.persistentKeepalive ?: 25}")
         }
     }

@@ -58,4 +58,21 @@ class VpsUriParserTest {
     fun rejectsUnknownScheme() {
         assertTrue(VpsUriParser.parse("https://example.com/sub").isFailure)
     }
+
+    @Test
+    fun storesIpv6HostWithoutBracketsAndDisplaysWithBrackets() {
+        val vless = VpsUriParser.parse(
+            "vless://11111111-2222-3333-4444-555555555555@[2001:db8::1]:443?security=reality&pbk=PK1&sni=www.youtube.com#IPv6",
+        ).getOrThrow()
+        assertEquals("2001:db8::1", vless.host)
+        assertEquals(443, vless.port)
+        assertEquals("[2001:db8::1]:443", vless.endpointDisplay)
+
+        val hy2 = VpsUriParser.parse(
+            "hy2://secret@[2001:db8::2]:8443?sni=cdn.example.net#IPv6Hy2",
+        ).getOrThrow()
+        assertEquals("2001:db8::2", hy2.host)
+        assertEquals(8443, hy2.port)
+        assertEquals("[2001:db8::2]:8443", hy2.endpointDisplay)
+    }
 }

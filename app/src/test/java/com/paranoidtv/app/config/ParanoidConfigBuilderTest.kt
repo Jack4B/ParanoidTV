@@ -252,4 +252,15 @@ class ParanoidConfigBuilderTest {
         val wgFromDefault = JSONObject(fromDefault.singboxJson).getJSONArray("endpoints").getJSONObject(0)
         assertEquals(1280, wgFromDefault.getInt("mtu"))
     }
+
+    @Test
+    fun formatsIpv6EndpointWithBracketsInAmneziaIniAndDisplay() {
+        val ipv6Profile = sampleProfile.copy(
+            endpointHost = "2001:db8::1",
+            endpointPort = 51820,
+        )
+        assertEquals("[2001:db8::1]:51820", ipv6Profile.endpointDisplay)
+        val ini = ParanoidConfigBuilder.buildAmneziaIni(ipv6Profile, 1280, DohProvider.QUAD9)
+        assertTrue(ini.contains("Endpoint = [2001:db8::1]:51820"))
+    }
 }

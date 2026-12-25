@@ -41,7 +41,7 @@ object VpsUriParser {
             return Result.failure(IllegalArgumentException("Nieprawidłowy URI VLESS: ${it.message}"))
         }
         val uuid = uri.userInfo?.trim().orEmpty()
-        val host = uri.host?.trim().orEmpty()
+        val host = uri.host?.trim()?.removeSurrounding("[", "]").orEmpty()
         val port = uri.port.takeIf { it in 1..65535 } ?: 443
         if (uuid.isEmpty() || host.isEmpty()) {
             return Result.failure(IllegalArgumentException("Brak UUID lub adresu hosta w URI VLESS."))
@@ -83,7 +83,7 @@ object VpsUriParser {
             return Result.failure(IllegalArgumentException("Nieprawidłowy URI Hysteria2: ${it.message}"))
         }
         val password = decodeComponent(uri.rawUserInfo.orEmpty())
-        val host = uri.host?.trim().orEmpty()
+        val host = uri.host?.trim()?.removeSurrounding("[", "]").orEmpty()
         val port = uri.port.takeIf { it in 1..65535 } ?: 443
         if (password.isEmpty() || host.isEmpty()) {
             return Result.failure(IllegalArgumentException("Brak hasła lub adresu hosta w URI Hysteria2."))
