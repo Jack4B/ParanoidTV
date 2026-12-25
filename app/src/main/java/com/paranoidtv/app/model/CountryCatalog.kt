@@ -121,6 +121,46 @@ object CountryCatalog {
 
     private val STRUCTURED_DELIMS = setOf('-', '_', '#', '.', '/', ':')
     private val LOWER_STRUCTURED_DELIMS = setOf('-', '_', '#')
+    private val VPN_PREFIX_TOKENS = setOf("wg", "proton", "protonvpn", "amnezia", "awg", "mullvad")
+    private val SERVER_TIER_TOKENS = setOf("free", "plus", "core", "p2p", "tor", "udp", "tcp", "pro", "vip")
+    private val FILE_EXT_REGEX = Regex("""(?i)\.(conf|wg|txt|json|pconf)$""")
+
+    private fun isValidLowercaseAmbiguousIso(haystack: String, matchRange: IntRange): Boolean {
+        val stripped = haystack.trim().replace(FILE_EXT_REGEX, "")
+        // Wyodrębnij pojedynczy token bez spacji zawierający dopasowanie
+        var tokStart = matchRange.first.coerceAtMost(stripped.length)
+        while (tokStart > 0 && !stripped[tokStart - 1].isWhitespace()) tokStart--
+        var tokEnd = (matchRange.last + 1).coerceAtMost(stripped.length)
+        while (tokEnd < stripped.length && !stripped[tokEnd].isWhitespace()) tokEnd++
+        val token = stripped.substring(tokStart, tokEnd)
+        val parts = token.split('-', '_', '#', '.').filter { it.isNotEmpty() }
+        if (parts.size < 2) return false
+
+        // Znajdź indeks naszego dwuliterowego segmentu w obrębie tokena
+        var offset = tokStart
+        var partIdx = -1
+        for ((i, p) in parts.withIndex()) {
+            val foundAt = stripped.indexOf(p, offset)
+            if (foundAt == matchRange.first && p.length == 2) {
+                partIdx = i
+                break
+            }
+            if (foundAt >= 0) offset = foundAt + p.length
+        }
+        if (partIdx < 0) return false
+
+        val prev = parts.getOrNull(partIdx - 1)?.lowercase()
+        val next = parts.getOrNull(partIdx + 1)?.lowercase()
+        val hasServerNumber = parts.any { it.all(Char::isDigit) }
+        val nextIsServerToken = next == null ||
+            next.all(Char::isDigit) ||
+            next in SERVER_TIER_TOKENS ||
+            (next.length == 2 && BY_ISO.containsKey(next.uppercase()))
+
+        if (!nextIsServerToken) return false
+        if (hasServerNumber) return true
+        return prev in VPN_PREFIX_TOKENS && next != null && next in SERVER_TIER_TOKENS
+    }
 
     private fun isWordBoundaryMatch(textLower: String, termLower: String): Boolean {
         var idx = textLower.indexOf(termLower)
@@ -179,12 +219,17 @@ object CountryCatalog {
             BY_ISO[code]?.let { return it }
         }
 
-        // 2. Tokeny ISO-2 małymi literami wyłącznie przy separatorach technicznych (-, _, #), np. "wg-de-539", "proton_nl_free", "us-free-5"
+        // 2. Tokeny ISO-2 małymi literami przy separatorach technicznych (-, _, #):
+        //    dla niejednoznacznych kodów (my, at, no, co, in, is, de, us, se...) wymagamy kontekstu serwera
+        //    (numer serwera lub prefiks wg/proton + tier jak free/plus, ale nie "wg-no-logs").
         for (m in STRUCTURED_LOWER_ISO_REGEX.findAll(haystack)) {
             val before = haystack.getOrNull(m.range.first - 1)
             val after = haystack.getOrNull(m.range.last + 1)
             if (before in LOWER_STRUCTURED_DELIMS || after in LOWER_STRUCTURED_DELIMS) {
                 val code = m.groupValues[1].uppercase()
+                if (code in AMBIGUOUS_PROSE_ISO && !isValidLowercaseAmbiguousIso(haystack, m.range)) {
+                    continue
+                }
                 BY_ISO[code]?.let { return it }
             }
         }
