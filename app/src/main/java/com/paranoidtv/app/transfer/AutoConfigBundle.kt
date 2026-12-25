@@ -25,29 +25,34 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Obsługa jedno-klikowej Auto-Konfiguracji (Paranoid Auto-Config Bundle):
- * - Pobiera pakiet z własnego VPS (np. `paranoid://IP:8443/start.pconf#KOD`
- *   lub `http://IP:8443/start.pconf` + kod PIN).
- * - Obsługuje szyfrowanie end-to-end AES-256-GCM (PBKDF2-HMAC-SHA256, 100 000 iteracji),
- *   dzięki czemu klucze Proton VPN i UUID VLESS nigdy nie podróżują otwartym tekstem.
- * - Jednym ruchem importuje wszystkie profile WireGuard + konfigurację VPS + zalecany tryb Anti-DPI.
+ * Obsługa jedno-klikowej Auto-Konfiguracji (Paranoid Auto-Config Bundle v2):
+ * - Pobiera pakiet z własnego VPS (np. `paranoid://IP:8443/<slot>.pconf#KOD`
+ *   lub `KOD@IP:8443`).
+ * - Format v2:
+ *   - Nazwa slotu: pierwsze 16 znaków hex z PBKDF2-HMAC-SHA256(KOD, sól "paranoid-slot-v2", 600 000 iteracji) + ".pconf"
+ *   - Klucz AES-256-GCM: osobne PBKDF2-HMAC-SHA256(KOD, losowa sól 16 B z koperty, 600 000 iteracji), `"v": 2`
+ *   - Liczba iteracji wynika wyłącznie ze stałej wersji w kodzie (nigdy nie jest odczytywana z JSON).
+ *   - Pakiety v1 oraz nieszyfrowane są odrzucane z czytelnym komunikatem.
  */
 object AutoConfigBundle {
 
-    private const val PBKDF2_ITERATIONS = 100_000
+    internal const val ENVELOPE_VERSION_V2 = 2
+    internal const val PBKDF2_ITERATIONS_V2 = 600_000
+    private val SLOT_SALT_V2 = "paranoid-slot-v2".toByteArray(Charsets.UTF_8)
     private const val KEY_BITS = 256
     private const val GCM_TAG_BITS = 128
     private const val MAX_BUNDLE_BYTES = 512 * 1024
 
     /**
-     * Deterministyczna, nieodgadywalna nazwa pliku na serwerze wyliczana z kodu dostępu:
-     * sha256("paranoid-slot:" + CODE.uppercase())[:16] + ".pconf"
+     * Deterministyczna, odporna na zgadywanie offline nazwa pliku slotu v2:
+     * pierwsze 16 znaków hex z PBKDF2-HMAC-SHA256(CODE.trim().uppercase(), "paranoid-slot-v2", 600 000) + ".pconf".
+     * Musi być wywoływana poza wątkiem UI.
      */
     fun slotFileName(accessCode: String): String {
+        assertNotOnMainThread()
         val normalized = accessCode.trim().uppercase()
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("paranoid-slot:$normalized".toByteArray(Charsets.UTF_8))
-        val hex16 = digest.take(8).joinToString("") { "%02x".format(it) }
+        val derived = derivePbkdf2Bytes(normalized, SLOT_SALT_V2, PBKDF2_ITERATIONS_V2)
+        val hex16 = derived.take(8).joinToString("") { "%02x".format(it) }
         return "$hex16.pconf"
     }
 
@@ -185,6 +190,21 @@ object AutoConfigBundle {
             return Result.failure(
                 IllegalArgumentException(
                     "Odrzucono nieszyfrowany pakiet auto-konfiguracji — wymagane szyfrowanie AES-256-GCM.",
+                ),
+            )
+        }
+        val version = root.optInt("v", 0)
+        if (version == 1) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Pakiet w przestarzałym formacie v1 został odrzucony — poproś administratora o nowy pakiet i kod v2.",
+                ),
+            )
+        }
+        if (version != ENVELOPE_VERSION_V2) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Nieobsługiwana wersja pakietu auto-konfiguracji (v=$version) — wymagana wersja v$ENVELOPE_VERSION_V2.",
                 ),
             )
         }
@@ -364,19 +384,26 @@ object AutoConfigBundle {
     }
 
     /**
-     * Szyfrowanie AES-256-GCM (używane również w testach jednostkowych i spójne ze skryptem Pythona).
+     * Szyfrowanie AES-256-GCM w formacie v2 (600 000 iteracji PBKDF2-HMAC-SHA256,
+     * używane również w testach jednostkowych i zgodne ze skryptem `build_autoconfig_bundle.py`).
      */
-    internal fun encryptEnvelope(plainJson: String, passphrase: String): String {
+    internal fun encryptEnvelope(
+        plainJson: String,
+        passphrase: String,
+        saltOverride: ByteArray? = null,
+        ivOverride: ByteArray? = null,
+    ): String {
+        assertNotOnMainThread()
         val random = SecureRandom()
-        val salt = ByteArray(16).also { random.nextBytes(it) }
-        val iv = ByteArray(12).also { random.nextBytes(it) }
-        val key = deriveAesKey(passphrase, salt)
+        val salt = saltOverride ?: ByteArray(16).also { random.nextBytes(it) }
+        val iv = ivOverride ?: ByteArray(12).also { random.nextBytes(it) }
+        val key = deriveAesKey(passphrase, salt, PBKDF2_ITERATIONS_V2)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
         val ct = cipher.doFinal(plainJson.toByteArray(Charsets.UTF_8))
         val enc = Base64.getEncoder()
         return JSONObject().apply {
-            put("v", 1)
+            put("v", ENVELOPE_VERSION_V2)
             put("alg", "aes-256-gcm")
             put("salt", enc.encodeToString(salt))
             put("iv", enc.encodeToString(iv))
@@ -384,23 +411,51 @@ object AutoConfigBundle {
         }.toString()
     }
 
-    internal fun decryptEnvelope(envelope: JSONObject, passphrase: String): Result<String> = runCatching {
-        val dec = Base64.getDecoder()
-        val salt = dec.decode(envelope.getString("salt"))
-        val iv = dec.decode(envelope.getString("iv"))
-        val ct = dec.decode(envelope.getString("ct"))
-        val key = deriveAesKey(passphrase, salt)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-        String(cipher.doFinal(ct), Charsets.UTF_8)
-    }.recoverCatching {
-        throw IllegalArgumentException("Nieprawidłowy kod dostępu — nie udało się odszyfrować pakietu.")
+    internal fun decryptEnvelope(envelope: JSONObject, passphrase: String): Result<String> {
+        assertNotOnMainThread()
+        val iterations = when (val version = envelope.optInt("v", 0)) {
+            ENVELOPE_VERSION_V2 -> PBKDF2_ITERATIONS_V2
+            1 -> return Result.failure(
+                IllegalArgumentException(
+                    "Pakiet w przestarzałym formacie v1 został odrzucony — poproś administratora o nowy pakiet i kod v2.",
+                ),
+            )
+            else -> return Result.failure(
+                IllegalArgumentException(
+                    "Nieobsługiwana wersja pakietu auto-konfiguracji (v=$version).",
+                ),
+            )
+        }
+        return runCatching {
+            val dec = Base64.getDecoder()
+            val salt = dec.decode(envelope.getString("salt"))
+            val iv = dec.decode(envelope.getString("iv"))
+            val ct = dec.decode(envelope.getString("ct"))
+            val key = deriveAesKey(passphrase, salt, iterations)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        }.recoverCatching {
+            throw IllegalArgumentException("Nieprawidłowy kod dostępu — nie udało się odszyfrować pakietu.")
+        }
     }
 
-    private fun deriveAesKey(passphrase: String, salt: ByteArray): SecretKeySpec {
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_BITS)
+    private fun deriveAesKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec =
+        SecretKeySpec(derivePbkdf2Bytes(passphrase, salt, iterations), "AES")
+
+    private fun derivePbkdf2Bytes(passphrase: String, salt: ByteArray, iterations: Int): ByteArray {
+        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_BITS)
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val raw = factory.generateSecret(spec).encoded
-        return SecretKeySpec(raw, "AES")
+        return factory.generateSecret(spec).encoded
+    }
+
+    private fun assertNotOnMainThread() {
+        val isMain = runCatching {
+            val looperClass = Class.forName("android.os.Looper")
+            val mainLooper = looperClass.getMethod("getMainLooper").invoke(null) ?: return@runCatching false
+            val mainThread = looperClass.getMethod("getThread").invoke(mainLooper)
+            mainThread === Thread.currentThread()
+        }.getOrDefault(false)
+        check(!isMain) { "PBKDF2 nie może być wykonywane na wątku UI." }
     }
 }
