@@ -223,13 +223,13 @@ jobs:
           """.replace("\n          ", "\n"))
           PY
 
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" \
+          if gh release view "${TAG}" -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" -R "${GITHUB_REPOSITORY}" \
               "release-assets/ParanoidVPN-${TAG}-mobile.apk" \
               "release-assets/ParanoidTV-${TAG}-tv.apk" \
               release-assets/SHA256SUMS.txt --clobber
           else
-            gh release create "${TAG}" \
+            gh release create "${TAG}" -R "${GITHUB_REPOSITORY}" \
               "release-assets/ParanoidVPN-${TAG}-mobile.apk" \
               "release-assets/ParanoidTV-${TAG}-tv.apk" \
               release-assets/SHA256SUMS.txt \
