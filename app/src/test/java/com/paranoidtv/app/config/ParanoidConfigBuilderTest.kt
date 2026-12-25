@@ -244,13 +244,66 @@ class ParanoidConfigBuilderTest {
         val wgFromUser = JSONObject(fromUser.singboxJson).getJSONArray("endpoints").getJSONObject(0)
         assertEquals(1320, wgFromUser.getInt("mtu"))
 
-        // 3. Brak ręcznego MTU i brak MTU w profilu -> domyślne 1280
+        // 3. Brak ręcznego MTU i brak MTU w profilu -> domyślne MTU pakietu
+        val fromBundle = ParanoidConfigBuilder.build(
+            profile = sampleProfile.copy(mtu = null),
+            options = ParanoidConfigBuilder.Options(bundleDefaultMtu = 1360),
+        ).getOrThrow()
+        val wgFromBundle = JSONObject(fromBundle.singboxJson).getJSONArray("endpoints").getJSONObject(0)
+        assertEquals(1360, wgFromBundle.getInt("mtu"))
+
+        // 4. Profil .conf z MTU 1420 ma pierwszeństwo przed default_mtu z pakietu (1360)
+        val profileOverBundle = ParanoidConfigBuilder.build(
+            profile = profileWith1420,
+            options = ParanoidConfigBuilder.Options(bundleDefaultMtu = 1360),
+        ).getOrThrow()
+        val wgProfileOverBundle = JSONObject(profileOverBundle.singboxJson).getJSONArray("endpoints").getJSONObject(0)
+        assertEquals(1420, wgProfileOverBundle.getInt("mtu"))
+
+        // 5. Brak ręcznego MTU, brak MTU w profilu i brak default_mtu pakietu -> domyślne 1280
         val fromDefault = ParanoidConfigBuilder.build(
             profile = sampleProfile.copy(mtu = null),
             options = ParanoidConfigBuilder.Options(),
         ).getOrThrow()
         val wgFromDefault = JSONObject(fromDefault.singboxJson).getJSONArray("endpoints").getJSONObject(0)
         assertEquals(1280, wgFromDefault.getInt("mtu"))
+    }
+
+    @Test
+    fun bundleDefaultMtuDoesNotOverwriteManualMtuInStorage() {
+        val initialAuto = com.paranoidtv.app.storage.ParanoidSettingsState(manualMtu = null)
+        val afterBundle = com.paranoidtv.app.storage.SecureStorage.mergeBundleIntoState(
+            currentState = initialAuto,
+            bundleSource = "bundle-1",
+            newProfiles = listOf(sampleProfile.copy(mtu = null)),
+            vpsConfig = null,
+            dohProvider = null,
+            mtu = 1360,
+            maskingMode = MaskingMode.OFF,
+            accessStatusUrl = null,
+            updateAccessStatusUrl = false,
+        )
+        assertNull(afterBundle.manualMtu)
+        assertEquals(1360, afterBundle.bundleDefaultMtu)
+        assertEquals(1360, afterBundle.effectiveMtuFor(sampleProfile.copy(mtu = null)))
+        assertEquals(1420, afterBundle.effectiveMtuFor(sampleProfile.copy(mtu = 1420)))
+
+        // Ręczne MTU użytkownika (1300) musi pozostać nienaruszone po imporcie pakietu z default_mtu=1360
+        val initialManual = com.paranoidtv.app.storage.ParanoidSettingsState(manualMtu = 1300, mtu = 1300)
+        val afterBundleManual = com.paranoidtv.app.storage.SecureStorage.mergeBundleIntoState(
+            currentState = initialManual,
+            bundleSource = "bundle-1",
+            newProfiles = listOf(sampleProfile.copy(mtu = 1420)),
+            vpsConfig = null,
+            dohProvider = null,
+            mtu = 1360,
+            maskingMode = MaskingMode.OFF,
+            accessStatusUrl = null,
+            updateAccessStatusUrl = false,
+        )
+        assertEquals(1300, afterBundleManual.manualMtu)
+        assertEquals(1360, afterBundleManual.bundleDefaultMtu)
+        assertEquals(1300, afterBundleManual.effectiveMtuFor(sampleProfile.copy(mtu = 1420)))
     }
 
     @Test

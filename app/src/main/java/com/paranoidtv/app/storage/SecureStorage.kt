@@ -27,6 +27,7 @@ data class ParanoidSettingsState(
     val blockIpv6: Boolean = true,
     val mtu: Int = ParanoidConfigBuilder.DEFAULT_MTU,
     val manualMtu: Int? = null,
+    val bundleDefaultMtu: Int? = null,
     val bypassLan: Boolean = true,
     val autoConnectOnBoot: Boolean = false,
     val splitTunnelingEnabled: Boolean = false,
@@ -39,7 +40,11 @@ data class ParanoidSettingsState(
         get() = profiles.firstOrNull { it.id == selectedProfileId } ?: profiles.firstOrNull()
 
     fun effectiveMtuFor(profile: WireGuardProfile? = activeProfile): Int =
-        ParanoidConfigBuilder.resolveEffectiveMtu(userMtu = manualMtu, profileMtu = profile?.mtu)
+        ParanoidConfigBuilder.resolveEffectiveMtu(
+            userMtu = manualMtu,
+            profileMtu = profile?.mtu,
+            bundleDefaultMtu = bundleDefaultMtu,
+        )
 }
 
 /**
@@ -60,6 +65,7 @@ object SecureStorage {
     private const val KEY_BLOCK_IPV6 = "block_ipv6"
     private const val KEY_MTU = "mtu"
     private const val KEY_MTU_MANUAL = "mtu_manual"
+    private const val KEY_BUNDLE_DEFAULT_MTU = "bundle_default_mtu"
     private const val KEY_BYPASS_LAN = "bypass_lan"
     private const val KEY_AUTO_CONNECT = "auto_connect_on_boot"
     private const val KEY_STARTED_BY_USER = "started_by_user"
@@ -340,6 +346,8 @@ object SecureStorage {
             else -> null
         }
 
+        val savedBundleDefaultMtu = p.getInt(KEY_BUNDLE_DEFAULT_MTU, 0).takeIf { it in 1200..1500 }
+
         return ParanoidSettingsState(
             profiles = profiles,
             selectedProfileId = selectedId,
@@ -347,8 +355,9 @@ object SecureStorage {
             dohProvider = DohProvider.fromId(p.getString(KEY_DOH_PROVIDER, DohProvider.CLOUDFLARE.id)),
             killSwitchEnabled = p.getBoolean(KEY_KILL_SWITCH, true),
             blockIpv6 = p.getBoolean(KEY_BLOCK_IPV6, true),
-            mtu = savedManualMtu ?: ParanoidConfigBuilder.DEFAULT_MTU,
+            mtu = savedManualMtu ?: savedBundleDefaultMtu ?: ParanoidConfigBuilder.DEFAULT_MTU,
             manualMtu = savedManualMtu,
+            bundleDefaultMtu = savedBundleDefaultMtu,
             bypassLan = p.getBoolean(KEY_BYPASS_LAN, true),
             autoConnectOnBoot = p.getBoolean(KEY_AUTO_CONNECT, false),
             splitTunnelingEnabled = p.getBoolean(KEY_SPLIT_TUNNEL_ENABLED, false),
@@ -460,8 +469,10 @@ object SecureStorage {
 
         val nextVps = vpsConfig ?: currentState.vpsConfig
         val nextDoh = dohProvider ?: currentState.dohProvider
-        val nextManualMtu = mtu?.coerceIn(1200, 1500) ?: currentState.manualMtu
-        val nextMtu = nextManualMtu ?: ParanoidConfigBuilder.DEFAULT_MTU
+        // default_mtu z pakietu NIE może nadpisywać ręcznego manualMtu użytkownika.
+        val nextBundleDefaultMtu = mtu?.coerceIn(1200, 1500)
+        val nextManualMtu = currentState.manualMtu
+        val nextMtu = nextManualMtu ?: nextBundleDefaultMtu ?: ParanoidConfigBuilder.DEFAULT_MTU
         val nextStatusUrl = if (updateAccessStatusUrl) {
             accessStatusUrl?.trim()?.takeIf { it.isNotEmpty() }
         } else {
@@ -475,6 +486,7 @@ object SecureStorage {
             dohProvider = nextDoh,
             mtu = nextMtu,
             manualMtu = nextManualMtu,
+            bundleDefaultMtu = nextBundleDefaultMtu,
             maskingMode = maskingMode,
             accessStatusUrl = nextStatusUrl,
         )
@@ -514,12 +526,10 @@ object SecureStorage {
             else remove(KEY_SELECTED_PROFILE)
             if (snap.vpsConfig != null) putString(KEY_VPS_CONFIG, json.encodeToString(snap.vpsConfig))
             putString(KEY_DOH_PROVIDER, snap.dohProvider.id)
-            if (snap.manualMtu != null) {
-                putInt(KEY_MTU, snap.manualMtu)
-                putInt(KEY_MTU_MANUAL, snap.manualMtu)
+            if (snap.bundleDefaultMtu != null) {
+                putInt(KEY_BUNDLE_DEFAULT_MTU, snap.bundleDefaultMtu)
             } else {
-                remove(KEY_MTU)
-                putInt(KEY_MTU_MANUAL, 0)
+                remove(KEY_BUNDLE_DEFAULT_MTU)
             }
             putString(KEY_MASKING_MODE, snap.maskingMode.id)
             if (updateAccessStatusUrl) {

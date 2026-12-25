@@ -112,6 +112,31 @@ class AutoConfigV2VectorTest(unittest.TestCase):
             self.assertEqual(len(plain["vps_nodes"]), 3)
             self.assertEqual(plain["vps_nodes"][0]["country_code"], "PL")
             self.assertEqual(plain["vps_nodes"][2]["country_code"], "BE")
+            # Bez jawnego --mtu pole default_mtu nie powinno być wpisywane
+            self.assertNotIn("default_mtu", plain)
+
+            # Z jawnym --mtu 1360 pole default_mtu jest zapisane
+            buf2 = io.StringIO()
+            with redirect_stdout(buf2):
+                rc2 = gen.main([
+                    "--name", "TestMtu",
+                    "--mode", "chaining",
+                    "--mtu", "1360",
+                    "--vps-nodes-file", str(nodes_file),
+                    "--out-dir", str(out_dir),
+                ])
+            self.assertEqual(rc2, 0)
+            summary2 = json.loads(buf2.getvalue())
+            env2 = json.loads(Path(summary2["file"]).read_text(encoding="utf-8"))
+            key2 = hashlib.pbkdf2_hmac(
+                "sha256",
+                summary2["code"].encode("utf-8"),
+                base64.b64decode(env2["salt"]),
+                gen.PBKDF2_ITERATIONS_V2,
+                dklen=32,
+            )
+            plain2 = json.loads(AESGCM(key2).decrypt(base64.b64decode(env2["iv"]), base64.b64decode(env2["ct"]), None))
+            self.assertEqual(plain2.get("default_mtu"), 1360)
 
     def test_embedded_autoconfig_server_serves_slot_and_status_and_blocks_traversal(self):
         import re

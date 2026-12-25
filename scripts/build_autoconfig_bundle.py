@@ -148,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Domyślny tryb maskowania po imporcie",
     )
     parser.add_argument("--doh", default="cloudflare", help="Domyślny DoH (cloudflare / quad9 / mullvad)")
-    parser.add_argument("--mtu", type=int, default=1280, help="Domyślne MTU (1200..1500)")
+    parser.add_argument("--mtu", type=int, default=None, help="Opcjonalne domyślne MTU pakietu (1200..1500; zapisywane tylko po jawnym podaniu)")
     parser.add_argument("--conf", nargs="*", default=[], help="Ścieżki do plików .conf WireGuard (Proton)")
     parser.add_argument("--out-dir", default=".", help="Katalog wyjściowy na plik <slot>.pconf")
     args = parser.parse_args(argv)
@@ -196,14 +196,19 @@ def main(argv: list[str] | None = None) -> int:
         print("[BŁĄD] Podaj co najmniej jeden --conf, --vps lub --vps-node/--vps-nodes-file.", file=sys.stderr)
         return 1
 
+    if args.mtu is not None and not (1200 <= args.mtu <= 1500):
+        print("[BŁĄD] --mtu musi być z zakresu 1200..1500.", file=sys.stderr)
+        return 1
+
     payload = {
         "paranoid_bundle": 1,
         "name": args.name,
         "default_mode": args.mode,
         "default_doh": args.doh,
-        "default_mtu": args.mtu,
         "profiles": profiles,
     }
+    if args.mtu is not None:
+        payload["default_mtu"] = args.mtu
     if vps_uri:
         payload["vps_uri"] = vps_uri
     if vps_nodes:

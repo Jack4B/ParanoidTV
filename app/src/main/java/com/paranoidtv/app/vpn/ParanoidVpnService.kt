@@ -374,6 +374,7 @@ class ParanoidVpnService :
                 vpsConfig = settings.vpsConfig,
                 wgBridgePort = settings.wgBridgePort,
                 debugLogging = BuildConfig.DEBUG,
+                bundleDefaultMtu = settings.bundleDefaultMtu,
             ),
         ).getOrElse { err ->
             failStart(err.message ?: "Błąd generowania konfiguracji.", settings.killSwitchEnabled, cmdSeq, startId)
@@ -463,6 +464,7 @@ class ParanoidVpnService :
                 vpsConfig = settings.vpsConfig,
                 wgBridgePort = settings.wgBridgePort,
                 debugLogging = BuildConfig.DEBUG,
+                bundleDefaultMtu = settings.bundleDefaultMtu,
             ),
         ).getOrElse { err ->
             MemoryLogStore.error("Przeładowanie przerwane: ${err.message}")
