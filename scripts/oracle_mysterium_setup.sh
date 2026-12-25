@@ -26,11 +26,13 @@ BACKUP_DIR="${BACKUP_DIR:-${STATE_DIR}/backups}"
 STATE_FILE="${STATE_FILE:-${STATE_DIR}/mysterium-state.json}"
 HEALTH_FILE="${HEALTH_FILE:-${STATE_DIR}/mysterium-health.json}"
 DEFAULT_KEY_FILE="${DEFAULT_KEY_FILE:-/root/mysterium.key}"
-CHECK_SCRIPT="/usr/local/bin/paranoid-mysterium-check.sh"
-CHECK_SERVICE="/etc/systemd/system/paranoid-mysterium-check.service"
-CHECK_TIMER="/etc/systemd/system/paranoid-mysterium-check.timer"
+CHECK_SCRIPT="${CHECK_SCRIPT:-/usr/local/bin/paranoid-mysterium-check.sh}"
+CHECK_SERVICE="${CHECK_SERVICE:-/etc/systemd/system/paranoid-mysterium-check.service}"
+CHECK_TIMER="${CHECK_TIMER:-/etc/systemd/system/paranoid-mysterium-check.timer}"
 MANAGE_SYSTEMD="${MANAGE_SYSTEMD:-1}"
+SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
 DEFAULT_TEST_PORT=10899
+MAX_SCRIPT_BACKUPS=10
 
 usage() {
     cat <<'EOF'
@@ -203,17 +205,17 @@ WantedBy=timers.target
 EOF
     chmod 0644 "$CHECK_TIMER"
 
-    systemctl daemon-reload
-    systemctl enable --now paranoid-mysterium-check.timer >/dev/null
+    "$SYSTEMCTL_BIN" daemon-reload
+    "$SYSTEMCTL_BIN" enable --now paranoid-mysterium-check.timer >/dev/null
 }
 
 remove_health_monitor() {
     if [ "$MANAGE_SYSTEMD" != "1" ]; then
         return 0
     fi
-    systemctl disable --now paranoid-mysterium-check.timer >/dev/null 2>&1 || true
+    "$SYSTEMCTL_BIN" disable --now paranoid-mysterium-check.timer >/dev/null 2>&1 || true
     rm -f "$CHECK_TIMER" "$CHECK_SERVICE" "$CHECK_SCRIPT" "$HEALTH_FILE"
-    systemctl daemon-reload >/dev/null 2>&1 || true
+    "$SYSTEMCTL_BIN" daemon-reload >/dev/null 2>&1 || true
 }
 
 warn_if_hosting_exit() {
@@ -271,40 +273,120 @@ if cc and expected_cc and cc != expected_cc:
 PYEOF
 }
 
+prune_script_backups() {
+    python3 - "$BACKUP_DIR" "$MAX_SCRIPT_BACKUPS" <<'PYEOF'
+import sys
+from pathlib import Path
+
+bdir = Path(sys.argv[1])
+keep = int(sys.argv[2])
+if not bdir.is_dir():
+    sys.exit(0)
+
+for pattern in ("oracle-mysterium-config.*.json", "oracle-mysterium-state.*.json"):
+    files = sorted(
+        (p for p in bdir.glob(pattern) if p.is_file() and not p.is_symlink()),
+        key=lambda p: (p.stat().st_mtime_ns, p.name),
+        reverse=True,
+    )
+    for stale in files[keep:]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+PYEOF
+}
+
 backup_singbox_config() {
     mkdir -p "$BACKUP_DIR"
     chmod 700 "$BACKUP_DIR"
     local ts
     ts="$(date -u +%Y%m%d-%H%M%S)"
-    local backup_path="${BACKUP_DIR}/sing-box-config.${ts}.json"
+    local backup_path
+    backup_path="$(mktemp "${BACKUP_DIR}/oracle-mysterium-config.${ts}.XXXXXX.json")"
     cp -p "$SINGBOX_CFG" "$backup_path"
     chmod 600 "$backup_path"
     chown root:root "$backup_path"
+    prune_script_backups
     echo "$backup_path"
 }
 
-restore_singbox_config() {
-    local backup_path="$1"
-    if [ -n "$backup_path" ] && [ -f "$backup_path" ]; then
-        cp -p "$backup_path" "$SINGBOX_CFG"
-        chmod 640 "$SINGBOX_CFG"
-        echo "[ROLLBACK] Przywrócono poprzednią konfigurację z ${backup_path}." >&2
+backup_state_file() {
+    if [ ! -f "$STATE_FILE" ]; then
+        echo ""
+        return 0
+    fi
+    mkdir -p "$BACKUP_DIR"
+    chmod 700 "$BACKUP_DIR"
+    local ts
+    ts="$(date -u +%Y%m%d-%H%M%S)"
+    local backup_path
+    backup_path="$(mktemp "${BACKUP_DIR}/oracle-mysterium-state.${ts}.XXXXXX.json")"
+    cp -p "$STATE_FILE" "$backup_path"
+    chmod 600 "$backup_path"
+    chown root:root "$backup_path"
+    prune_script_backups
+    echo "$backup_path"
+}
+
+restore_backups() {
+    local cfg_backup="$1"
+    local cfg_uid="$2"
+    local cfg_gid="$3"
+    local cfg_mode="$4"
+    local state_backup="$5"
+    local state_existed="$6"
+    local state_uid="${7:-0}"
+    local state_gid="${8:-0}"
+    local state_mode="${9:-600}"
+
+    if [ -n "$cfg_backup" ] && [ -f "$cfg_backup" ]; then
+        local tmp_restore
+        tmp_restore="$(mktemp "${SINGBOX_DIR}/.config-restore.XXXXXX")"
+        cp -p "$cfg_backup" "$tmp_restore"
+        chown "${cfg_uid}:${cfg_gid}" "$tmp_restore"
+        chmod "${cfg_mode}" "$tmp_restore"
+        mv -f "$tmp_restore" "$SINGBOX_CFG"
+        echo "[ROLLBACK] Przywrócono poprzednią konfigurację z ${cfg_backup} (${cfg_uid}:${cfg_gid}, mode=${cfg_mode})." >&2
+    fi
+
+    if [ "$state_existed" -eq 1 ] && [ -n "$state_backup" ] && [ -f "$state_backup" ]; then
+        mkdir -p "$(dirname "$STATE_FILE")"
+        local tmp_st
+        tmp_st="$(mktemp "$(dirname "$STATE_FILE")/.state-restore.XXXXXX")"
+        cp -p "$state_backup" "$tmp_st"
+        chown "${state_uid}:${state_gid}" "$tmp_st"
+        chmod "${state_mode}" "$tmp_st"
+        mv -f "$tmp_st" "$STATE_FILE"
+        echo "[ROLLBACK] Przywrócono poprzedni plik stanu z ${state_backup}." >&2
+    elif [ "$state_existed" -eq 0 ] && [ -f "$STATE_FILE" ]; then
+        rm -f "$STATE_FILE"
+        echo "[ROLLBACK] Usunięto nowo utworzony plik stanu ${STATE_FILE}." >&2
     fi
 }
 
 restart_with_rollback() {
-    local backup_path="$1"
-    if ! systemctl restart sing-box; then
+    local cfg_backup="$1"
+    local cfg_uid="$2"
+    local cfg_gid="$3"
+    local cfg_mode="$4"
+    local state_backup="$5"
+    local state_existed="$6"
+    local state_uid="${7:-0}"
+    local state_gid="${8:-0}"
+    local state_mode="${9:-600}"
+
+    if ! "$SYSTEMCTL_BIN" restart sing-box; then
         echo "[BŁĄD] systemctl restart sing-box nie powiódł się — przywracam kopię zapasową." >&2
-        restore_singbox_config "$backup_path"
-        systemctl restart sing-box || true
+        restore_backups "$cfg_backup" "$cfg_uid" "$cfg_gid" "$cfg_mode" "$state_backup" "$state_existed" "$state_uid" "$state_gid" "$state_mode"
+        "$SYSTEMCTL_BIN" restart sing-box || true
         exit 1
     fi
     sleep 1
-    if ! systemctl is-active --quiet sing-box; then
+    if ! "$SYSTEMCTL_BIN" is-active --quiet sing-box; then
         echo "[BŁĄD] Usługa sing-box nie jest aktywna po restarcie — przywracam kopię zapasową." >&2
-        restore_singbox_config "$backup_path"
-        systemctl restart sing-box || true
+        restore_backups "$cfg_backup" "$cfg_uid" "$cfg_gid" "$cfg_mode" "$state_backup" "$state_existed" "$state_uid" "$state_gid" "$state_mode"
+        "$SYSTEMCTL_BIN" restart sing-box || true
         exit 1
     fi
 }
@@ -320,15 +402,27 @@ cmd_set() {
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --country)
-                country="${2:-}"
+                if [ "$#" -lt 2 ] || [ -z "${2:-}" ] || [[ "${2:-}" == -* ]]; then
+                    echo "[BŁĄD] Opcja --country wymaga wartości: 2-literowego kodu kraju ISO (np. --country PL)." >&2
+                    exit 1
+                fi
+                country="$2"
                 shift 2
                 ;;
             --test-port)
-                test_port="${2:-}"
+                if [ "$#" -lt 2 ] || [ -z "${2:-}" ] || [[ "${2:-}" == -* ]]; then
+                    echo "[BŁĄD] Opcja --test-port wymaga numeru portu (1024-65535)." >&2
+                    exit 1
+                fi
+                test_port="$2"
                 shift 2
                 ;;
             --key-file)
-                key_file="${2:-}"
+                if [ "$#" -lt 2 ] || [ -z "${2:-}" ] || [[ "${2:-}" == -* ]]; then
+                    echo "[BŁĄD] Opcja --key-file wymaga ścieżki do pliku klucza." >&2
+                    exit 1
+                fi
+                key_file="$2"
                 shift 2
                 ;;
             --no-restart)
@@ -372,11 +466,25 @@ cmd_set() {
         exit 1
     fi
 
+    local cfg_uid cfg_gid cfg_mode
+    cfg_uid="$(stat -c '%u' "$SINGBOX_CFG")"
+    cfg_gid="$(stat -c '%g' "$SINGBOX_CFG")"
+    cfg_mode="$(stat -c '%a' "$SINGBOX_CFG")"
+
+    local state_existed=0 state_uid=0 state_gid=0 state_mode=600 state_backup=""
+    if [ -f "$STATE_FILE" ]; then
+        state_existed=1
+        state_uid="$(stat -c '%u' "$STATE_FILE")"
+        state_gid="$(stat -c '%g' "$STATE_FILE")"
+        state_mode="$(stat -c '%a' "$STATE_FILE")"
+        state_backup="$(backup_state_file)"
+    fi
+
     local backup_path
     backup_path="$(backup_singbox_config)"
 
     if ! python3 - "$conf_file" "$key_file" "$country" "$test_port" "$SINGBOX_CFG" "$STATE_FILE" <<'PYEOF'
-import ipaddress, json, os, re, sys, uuid
+import base64, ipaddress, json, os, re, sys, uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -436,15 +544,26 @@ def parse_wg_conf(path: Path) -> dict:
         raise ValueError(
             f"Konflikt klucza prywatnego: PrivateKey w {conf_path} różni się od {key_path} — zatrzymuję bez zmian."
         )
+    def validate_wg_key_b64(val: str, label: str) -> str:
+        try:
+            raw = base64.b64decode(val.encode("ascii"), validate=True)
+        except Exception:
+            raise ValueError(f"Nieprawidłowy {label}: oczekiwano poprawnego base64 (32 bajty WireGuard).")
+        if len(raw) != 32 or not any(b != 0 for b in raw):
+            raise ValueError(f"Nieprawidłowy {label}: klucz WireGuard musi mieć dokładnie 32 niezerowe bajty (base64).")
+        return val
+
     private_key = conf_priv or file_priv
     if not private_key:
         raise ValueError(
             f"Brak klucza prywatnego zarówno w {conf_path} (PrivateKey), jak i w {key_path}."
         )
+    private_key = validate_wg_key_b64(private_key, "PrivateKey")
 
     public_key = (peer.get("publickey") or [""])[0].strip()
     if not public_key:
         raise ValueError(f"Brak PublicKey w sekcji [Peer] pliku {conf_path}.")
+    public_key = validate_wg_key_b64(public_key, "PublicKey")
 
     endpoint_raw = (peer.get("endpoint") or [""])[0].strip()
     if not endpoint_raw:
@@ -627,7 +746,27 @@ def is_mysterium_route_rule(rule: dict) -> bool:
         return True
     return False
 
-other_route_rules = [r for r in (route.get("rules") or []) if not is_mysterium_route_rule(r)]
+vless_tag = str(vless_in.get("tag") or "vless-reality-in")
+
+def is_vless_private_guard(rule: dict) -> bool:
+    if rule.get("inbound") != [vless_tag]:
+        return False
+    if rule.get("action") == "resolve" and rule.get("strategy") == "ipv4_only":
+        return True
+    if rule.get("ip_is_private") is True and rule.get("action") == "reject":
+        return True
+    return False
+
+other_route_rules = [
+    r for r in (route.get("rules") or [])
+    if not is_mysterium_route_rule(r) and not is_vless_private_guard(r)
+]
+non_direct_rules = [r for r in other_route_rules if not (r.get("action") == "route" and r.get("outbound") == "direct")]
+direct_rules = [r for r in other_route_rules if r.get("action") == "route" and r.get("outbound") == "direct"]
+vless_private_guard_rules = [
+    {"inbound": [vless_tag], "action": "resolve", "strategy": "ipv4_only"},
+    {"inbound": [vless_tag], "ip_is_private": True, "action": "reject"},
+]
 mysterium_route_rules = [
     {"auth_user": ["residential"], "ip_version": 6, "action": "reject"},
     {"auth_user": ["residential"], "ip_is_private": True, "action": "reject"},
@@ -636,7 +775,7 @@ mysterium_route_rules = [
     {"inbound": ["mixed-mysterium-test"], "ip_is_private": True, "action": "reject"},
     {"inbound": ["mixed-mysterium-test"], "action": "route", "outbound": "mysterium-res"},
 ]
-route["rules"] = mysterium_route_rules + other_route_rules
+route["rules"] = mysterium_route_rules + non_direct_rules + vless_private_guard_rules + direct_rules
 
 # Zapis atomowy config.json (z zachowaniem uprawnień 640 i właściciela)
 st_orig = cfg_path.stat()
@@ -674,26 +813,26 @@ print(
 )
 PYEOF
     then
-        restore_singbox_config "$backup_path"
+        restore_backups "$backup_path" "$cfg_uid" "$cfg_gid" "$cfg_mode" "$state_backup" "$state_existed" "$state_uid" "$state_gid" "$state_mode"
         exit 1
     fi
 
     if ! sing-box check -C "$SINGBOX_DIR"; then
         echo "[BŁĄD] Walidacja 'sing-box check -C ${SINGBOX_DIR}' nie powiodła się." >&2
-        restore_singbox_config "$backup_path"
+        restore_backups "$backup_path" "$cfg_uid" "$cfg_gid" "$cfg_mode" "$state_backup" "$state_existed" "$state_uid" "$state_gid" "$state_mode"
         exit 1
     fi
 
-    install_health_monitor "$test_port"
-
     if [ "$no_restart" -eq 0 ]; then
-        restart_with_rollback "$backup_path"
+        restart_with_rollback "$backup_path" "$cfg_uid" "$cfg_gid" "$cfg_mode" "$state_backup" "$state_existed" "$state_uid" "$state_gid" "$state_mode"
+        install_health_monitor "$test_port"
         # Jednorazowy check po starcie, aby status od razu miał aktualny stan
         sleep 1
         "$CHECK_SCRIPT" || true
         warn_if_hosting_exit "$country"
         echo "[OK] sing-box aktywny z wyjściem Mysterium."
     else
+        install_health_monitor "$test_port"
         echo "[OK] Konfiguracja zwalidowana (--no-restart: usługa sing-box nie została zrestartowana)."
     fi
 }
@@ -711,6 +850,20 @@ cmd_off() {
     if [ ! -f "$SINGBOX_CFG" ]; then
         echo "[BŁĄD] Nie znaleziono ${SINGBOX_CFG}." >&2
         exit 1
+    fi
+
+    local cfg_uid cfg_gid cfg_mode
+    cfg_uid="$(stat -c '%u' "$SINGBOX_CFG")"
+    cfg_gid="$(stat -c '%g' "$SINGBOX_CFG")"
+    cfg_mode="$(stat -c '%a' "$SINGBOX_CFG")"
+
+    local state_existed=0 state_uid=0 state_gid=0 state_mode=600 state_backup=""
+    if [ -f "$STATE_FILE" ]; then
+        state_existed=1
+        state_uid="$(stat -c '%u' "$STATE_FILE")"
+        state_gid="$(stat -c '%g' "$STATE_FILE")"
+        state_mode="$(stat -c '%a' "$STATE_FILE")"
+        state_backup="$(backup_state_file)"
     fi
 
     local backup_path
@@ -784,22 +937,23 @@ if state_path.is_file():
 print("[OK] Usunięto wyłącznie elementy Mysterium z /etc/sing-box/config.json.")
 PYEOF
     then
-        restore_singbox_config "$backup_path"
+        restore_backups "$backup_path" "$cfg_uid" "$cfg_gid" "$cfg_mode" "$state_backup" "$state_existed" "$state_uid" "$state_gid" "$state_mode"
         exit 1
     fi
 
     if ! sing-box check -C "$SINGBOX_DIR"; then
         echo "[BŁĄD] Walidacja 'sing-box check -C ${SINGBOX_DIR}' nie powiodła się." >&2
-        restore_singbox_config "$backup_path"
+        restore_backups "$backup_path" "$cfg_uid" "$cfg_gid" "$cfg_mode" "$state_backup" "$state_existed" "$state_uid" "$state_gid" "$state_mode"
         exit 1
     fi
 
-    remove_health_monitor
-
     if [ "$no_restart" -eq 0 ]; then
-        restart_with_rollback "$backup_path"
+        restart_with_rollback "$backup_path" "$cfg_uid" "$cfg_gid" "$cfg_mode" "$state_backup" "$state_existed" "$state_uid" "$state_gid" "$state_mode"
+        # B.5: usuwaj timer dopiero po udanym restarcie sing-box
+        remove_health_monitor
         echo "[OK] Wyjście Mysterium wyłączone; pozostałe kraje i użytkownicy działają bez zmian."
     else
+        remove_health_monitor
         echo "[OK] Usunięto elementy Mysterium (--no-restart)."
     fi
 }

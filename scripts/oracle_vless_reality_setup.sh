@@ -129,7 +129,41 @@ cat <<EOF > /etc/sing-box/config.json
       "type": "direct",
       "tag": "direct"
     }
-  ]
+  ],
+  "dns": {
+    "servers": [
+      {
+        "type": "https",
+        "tag": "dns-cf",
+        "server": "1.1.1.1",
+        "tls": {
+          "enabled": true,
+          "server_name": "cloudflare-dns.com"
+        }
+      }
+    ],
+    "strategy": "ipv4_only"
+  },
+  "route": {
+    "rules": [
+      {
+        "inbound": [
+          "vless-reality-in"
+        ],
+        "action": "resolve",
+        "strategy": "ipv4_only"
+      },
+      {
+        "inbound": [
+          "vless-reality-in"
+        ],
+        "ip_is_private": true,
+        "action": "reject"
+      }
+    ],
+    "final": "direct",
+    "default_domain_resolver": "dns-cf"
+  }
 }
 EOF
 chmod 640 /etc/sing-box/config.json
@@ -146,7 +180,7 @@ RestartSec=3s
 EOF
 
 echo "[6/6] Walidacja konfiguracji i uruchomienie sing-box + vnstat..."
-sing-box check -c /etc/sing-box/config.json
+sing-box check -C /etc/sing-box
 systemctl daemon-reload
 systemctl enable --now sing-box
 systemctl enable --now vnstat >/dev/null 2>&1 || true
