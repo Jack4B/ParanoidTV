@@ -140,7 +140,7 @@ class ParanoidVpnService :
 
         val builder = Builder()
             .setSession("ParanoidTV")
-            .setMtu(options.mtu.takeIf { it > 0 } ?: settings.mtu)
+            .setMtu(options.mtu.takeIf { it > 0 } ?: settings.effectiveMtuFor(settings.activeProfile))
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             builder.setMetered(false)
@@ -265,12 +265,13 @@ class ParanoidVpnService :
             return@withLock
         }
 
+        val effectiveMtu = settings.effectiveMtuFor(profile)
         val generated = ParanoidConfigBuilder.build(
             profile = profile,
             options = ParanoidConfigBuilder.Options(
                 maskingMode = settings.maskingMode,
                 dohProvider = settings.dohProvider,
-                mtu = settings.mtu,
+                mtu = settings.manualMtu,
                 blockIpv6 = settings.blockIpv6,
                 bypassLan = settings.bypassLan,
                 vpsConfig = settings.vpsConfig,
@@ -284,7 +285,7 @@ class ParanoidVpnService :
 
         MemoryLogStore.info(
             "Start tunelu: profil=${profile?.name ?: "VPS"}, tryb=${generated.activeMode.shortLabel}, " +
-                "DoH=${settings.dohProvider.displayName}, MTU=${settings.mtu}, KillSwitch=${settings.killSwitchEnabled}",
+                "DoH=${settings.dohProvider.displayName}, MTU=$effectiveMtu, KillSwitch=${settings.killSwitchEnabled}",
         )
 
         if (!BuildConfig.HAS_LIBBOX_NATIVE) {
@@ -357,7 +358,7 @@ class ParanoidVpnService :
             options = ParanoidConfigBuilder.Options(
                 maskingMode = settings.maskingMode,
                 dohProvider = settings.dohProvider,
-                mtu = settings.mtu,
+                mtu = settings.manualMtu,
                 blockIpv6 = settings.blockIpv6,
                 bypassLan = settings.bypassLan,
                 vpsConfig = settings.vpsConfig,

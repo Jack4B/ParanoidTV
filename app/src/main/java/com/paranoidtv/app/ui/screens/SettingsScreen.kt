@@ -198,11 +198,13 @@ fun SettingsScreen(
                 )
 
                 // 6. MTU
+                val mtuValueLabel = settings.manualMtu?.toString()
+                    ?: "Auto (${settings.effectiveMtuFor()})"
                 SettingsActionRow(
                     icon = Icons.Default.Tune,
                     title = "MTU tunelu",
-                    subtitle = "Rozmiar pakietu WireGuard (zalecane 1280 przy sieciach z DPI)",
-                    valueLabel = "${settings.mtu}",
+                    subtitle = "Priorytet: ręczne MTU → MTU z pliku .conf → domyślnie 1280",
+                    valueLabel = mtuValueLabel,
                     onClick = { showMtuDialog = true },
                 )
 
@@ -354,9 +356,10 @@ fun SettingsScreen(
     // ── MTU Picker Dialog ────────────────────────────────────────────────────
     if (showMtuDialog) {
         MtuPickerDialog(
-            current = settings.mtu,
+            current = settings.manualMtu,
+            profileMtu = settings.activeProfile?.mtu,
             onSelect = { mtu ->
-                SecureStorage.setMtu(mtu)
+                SecureStorage.setManualMtu(mtu)
                 ParanoidVpnService.reloadIfRunning(context)
                 showMtuDialog = false
             },
@@ -643,8 +646,9 @@ private fun DohPickerDialog(
 
 @Composable
 private fun MtuPickerDialog(
-    current: Int,
-    onSelect: (Int) -> Unit,
+    current: Int?,
+    profileMtu: Int?,
+    onSelect: (Int?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val selectedFocus = remember { FocusRequester() }
@@ -653,10 +657,12 @@ private fun MtuPickerDialog(
         runCatching { selectedFocus.requestFocus() }
     }
 
+    val options: List<Int?> = listOf(null) + MTU_PRESETS
+
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
-                .width(420.dp)
+                .width(460.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(ParanoidPalette.SurfaceCard)
                 .border(1.dp, ParanoidPalette.BorderSubtle, RoundedCornerShape(18.dp))
@@ -664,7 +670,7 @@ private fun MtuPickerDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Rozmiar MTU tunelu", color = ParanoidPalette.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            MTU_PRESETS.forEach { preset ->
+            options.forEach { preset ->
                 val isSelected = preset == current
                 ParanoidFocusableCard(
                     onClick = { onSelect(preset) },
@@ -682,9 +688,14 @@ private fun MtuPickerDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         val hint = when (preset) {
-                            1280 -> "1280 (zalecane — najstabilniejsze pod Anti-DPI)"
-                            1380 -> "1380 (zbalansowane WireGuard)"
-                            1420 -> "1420 (domyślne WireGuard)"
+                            null -> if (profileMtu != null) {
+                                "Auto (z profilu .conf: $profileMtu)"
+                            } else {
+                                "Auto (z profilu .conf lub 1280)"
+                            }
+                            1280 -> "1280 (ręcznie — stabilne pod Anti-DPI)"
+                            1380 -> "1380 (ręcznie — zbalansowane WireGuard)"
+                            1420 -> "1420 (ręcznie — domyślne WireGuard)"
                             else -> "$preset"
                         }
                         Text(hint, color = ParanoidPalette.TextPrimary, fontSize = 15.sp)

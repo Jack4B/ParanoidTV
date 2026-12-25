@@ -363,17 +363,17 @@ fun MobileSettingsScreen(
         MobileTechCard {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "MTU tunelu (zalecane 1280 pod DPI i 5G)",
+                    text = "MTU tunelu (aktywne: ${settings.effectiveMtuFor()} • ręczne → .conf → 1280)",
                     color = MobilePalette.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    MOBILE_MTU_PRESETS.forEach { mtu ->
-                        val selected = mtu == settings.mtu
+                    (listOf<Int?>(null) + MOBILE_MTU_PRESETS).forEach { mtu ->
+                        val selected = mtu == settings.manualMtu
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -385,14 +385,14 @@ fun MobileSettingsScreen(
                                     shape = RoundedCornerShape(9.dp),
                                 )
                                 .clickable {
-                                    SecureStorage.setMtu(mtu)
+                                    SecureStorage.setManualMtu(mtu)
                                     ParanoidVpnService.reloadIfRunning(context)
                                 }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "$mtu",
+                                text = mtu?.toString() ?: "Auto",
                                 color = if (selected) MobilePalette.TextPrimary else MobilePalette.TextSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,

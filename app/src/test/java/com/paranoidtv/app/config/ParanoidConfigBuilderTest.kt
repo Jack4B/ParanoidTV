@@ -221,4 +221,35 @@ class ParanoidConfigBuilderTest {
         )
         assertTrue(result.isFailure)
     }
+
+    @Test
+    fun mtuPrecedenceUsesUserOverrideThenProfileMtuThenDefault1280() {
+        val profileWith1420 = sampleProfile.copy(mtu = 1420)
+
+        // 1. Profil z MTU 1420 i domyślne Options() -> endpoint WireGuard i TUN z mtu 1420
+        val fromProfile = ParanoidConfigBuilder.build(
+            profile = profileWith1420,
+            options = ParanoidConfigBuilder.Options(),
+        ).getOrThrow()
+        val rootFromProfile = JSONObject(fromProfile.singboxJson)
+        val wgFromProfile = rootFromProfile.getJSONArray("endpoints").getJSONObject(0)
+        assertEquals(1420, wgFromProfile.getInt("mtu"))
+        assertEquals(1420, rootFromProfile.getJSONArray("inbounds").getJSONObject(0).getInt("mtu"))
+
+        // 2. Ręczne ustawienie użytkownika ma pierwszeństwo przed MTU z profilu
+        val fromUser = ParanoidConfigBuilder.build(
+            profile = profileWith1420,
+            options = ParanoidConfigBuilder.Options(mtu = 1320),
+        ).getOrThrow()
+        val wgFromUser = JSONObject(fromUser.singboxJson).getJSONArray("endpoints").getJSONObject(0)
+        assertEquals(1320, wgFromUser.getInt("mtu"))
+
+        // 3. Brak ręcznego MTU i brak MTU w profilu -> domyślne 1280
+        val fromDefault = ParanoidConfigBuilder.build(
+            profile = sampleProfile.copy(mtu = null),
+            options = ParanoidConfigBuilder.Options(),
+        ).getOrThrow()
+        val wgFromDefault = JSONObject(fromDefault.singboxJson).getJSONArray("endpoints").getJSONObject(0)
+        assertEquals(1280, wgFromDefault.getInt("mtu"))
+    }
 }

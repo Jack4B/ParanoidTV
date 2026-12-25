@@ -24,17 +24,22 @@ object ParanoidConfigBuilder {
     const val BRIDGE_HOST = "127.0.0.127"
     const val TUN_IPV4 = "172.19.0.1/30"
     const val TUN_IPV6 = "fdfe:dcba:9876::1/126"
+    const val DEFAULT_MTU = 1280
 
     data class Options(
         val maskingMode: MaskingMode = MaskingMode.OFF,
         val dohProvider: DohProvider = DohProvider.QUAD9,
-        val mtu: Int = 1280,
+        /** Ręczne nadpisanie MTU przez użytkownika; `null` używa MTU z profilu `.conf`, a następnie 1280. */
+        val mtu: Int? = null,
         val blockIpv6: Boolean = true,
         val bypassLan: Boolean = true,
         val vpsConfig: VpsConfig? = null,
         val wgBridgePort: Int = 32000,
         val debugLogging: Boolean = false,
     )
+
+    internal fun resolveEffectiveMtu(userMtu: Int?, profileMtu: Int?): Int =
+        (userMtu ?: profileMtu ?: DEFAULT_MTU).coerceIn(1200, 1500)
 
     data class GeneratedConfig(
         val singboxJson: String,
@@ -45,7 +50,7 @@ object ParanoidConfigBuilder {
 
     fun build(profile: WireGuardProfile?, options: Options): Result<GeneratedConfig> {
         val mode = options.maskingMode
-        val effectiveMtu = options.mtu.coerceIn(1200, 1500)
+        val effectiveMtu = resolveEffectiveMtu(userMtu = options.mtu, profileMtu = profile?.mtu)
 
         // Validate inputs required by the chosen masking mode
         if (mode in setOf(MaskingMode.OFF, MaskingMode.AMNEZIA_WG, MaskingMode.CHAINING) && profile == null) {

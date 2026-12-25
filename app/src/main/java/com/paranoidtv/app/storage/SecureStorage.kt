@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.paranoidtv.app.config.ParanoidConfigBuilder
 import com.paranoidtv.app.config.VpsUriParser
 import com.paranoidtv.app.model.DohProvider
 import com.paranoidtv.app.model.MaskingMode
@@ -24,7 +25,8 @@ data class ParanoidSettingsState(
     val dohProvider: DohProvider = DohProvider.CLOUDFLARE,
     val killSwitchEnabled: Boolean = true,
     val blockIpv6: Boolean = true,
-    val mtu: Int = 1280,
+    val mtu: Int = ParanoidConfigBuilder.DEFAULT_MTU,
+    val manualMtu: Int? = null,
     val bypassLan: Boolean = true,
     val autoConnectOnBoot: Boolean = false,
     val splitTunnelingEnabled: Boolean = false,
@@ -35,6 +37,9 @@ data class ParanoidSettingsState(
 ) {
     val activeProfile: WireGuardProfile?
         get() = profiles.firstOrNull { it.id == selectedProfileId } ?: profiles.firstOrNull()
+
+    fun effectiveMtuFor(profile: WireGuardProfile? = activeProfile): Int =
+        ParanoidConfigBuilder.resolveEffectiveMtu(userMtu = manualMtu, profileMtu = profile?.mtu)
 }
 
 /**
@@ -53,6 +58,7 @@ object SecureStorage {
     private const val KEY_KILL_SWITCH = "kill_switch_enabled"
     private const val KEY_BLOCK_IPV6 = "block_ipv6"
     private const val KEY_MTU = "mtu"
+    private const val KEY_MTU_MANUAL = "mtu_manual"
     private const val KEY_BYPASS_LAN = "bypass_lan"
     private const val KEY_AUTO_CONNECT = "auto_connect_on_boot"
     private const val KEY_STARTED_BY_USER = "started_by_user"
@@ -250,6 +256,14 @@ object SecureStorage {
             ?.takeIf { id -> profiles.any { it.id == id } }
             ?: profiles.firstOrNull()?.id
 
+        val savedManualMtu = when {
+            p.contains(KEY_MTU_MANUAL) -> p.getInt(KEY_MTU_MANUAL, 0).takeIf { it in 1200..1500 }
+            p.contains(KEY_MTU) -> p.getInt(KEY_MTU, ParanoidConfigBuilder.DEFAULT_MTU)
+                .coerceIn(1200, 1500)
+                .takeIf { it != ParanoidConfigBuilder.DEFAULT_MTU }
+            else -> null
+        }
+
         return ParanoidSettingsState(
             profiles = profiles,
             selectedProfileId = selectedId,
@@ -257,7 +271,8 @@ object SecureStorage {
             dohProvider = DohProvider.fromId(p.getString(KEY_DOH_PROVIDER, DohProvider.CLOUDFLARE.id)),
             killSwitchEnabled = p.getBoolean(KEY_KILL_SWITCH, true),
             blockIpv6 = p.getBoolean(KEY_BLOCK_IPV6, true),
-            mtu = p.getInt(KEY_MTU, 1280).coerceIn(1200, 1500),
+            mtu = savedManualMtu ?: ParanoidConfigBuilder.DEFAULT_MTU,
+            manualMtu = savedManualMtu,
             bypassLan = p.getBoolean(KEY_BYPASS_LAN, true),
             autoConnectOnBoot = p.getBoolean(KEY_AUTO_CONNECT, false),
             splitTunnelingEnabled = p.getBoolean(KEY_SPLIT_TUNNEL_ENABLED, false),
@@ -369,7 +384,8 @@ object SecureStorage {
 
         val nextVps = vpsConfig ?: currentState.vpsConfig
         val nextDoh = dohProvider ?: currentState.dohProvider
-        val nextMtu = mtu?.coerceIn(1200, 1500) ?: currentState.mtu
+        val nextManualMtu = mtu?.coerceIn(1200, 1500) ?: currentState.manualMtu
+        val nextMtu = nextManualMtu ?: ParanoidConfigBuilder.DEFAULT_MTU
         val nextStatusUrl = if (updateAccessStatusUrl) {
             accessStatusUrl?.trim()?.takeIf { it.isNotEmpty() }
         } else {
@@ -382,6 +398,7 @@ object SecureStorage {
             vpsConfig = nextVps,
             dohProvider = nextDoh,
             mtu = nextMtu,
+            manualMtu = nextManualMtu,
             maskingMode = maskingMode,
             accessStatusUrl = nextStatusUrl,
         )
@@ -421,7 +438,13 @@ object SecureStorage {
             else remove(KEY_SELECTED_PROFILE)
             if (snap.vpsConfig != null) putString(KEY_VPS_CONFIG, json.encodeToString(snap.vpsConfig))
             putString(KEY_DOH_PROVIDER, snap.dohProvider.id)
-            putInt(KEY_MTU, snap.mtu)
+            if (snap.manualMtu != null) {
+                putInt(KEY_MTU, snap.manualMtu)
+                putInt(KEY_MTU_MANUAL, snap.manualMtu)
+            } else {
+                remove(KEY_MTU)
+                putInt(KEY_MTU_MANUAL, 0)
+            }
             putString(KEY_MASKING_MODE, snap.maskingMode.id)
             if (updateAccessStatusUrl) {
                 if (snap.accessStatusUrl != null) putString(KEY_ACCESS_STATUS_URL, snap.accessStatusUrl)
@@ -530,8 +553,20 @@ object SecureStorage {
 
     fun setMtu(mtu: Int) {
         val clamped = mtu.coerceIn(1200, 1500)
-        commit(updateState = { it.copy(mtu = clamped) }) { _, next ->
+        commit(updateState = { it.copy(mtu = clamped, manualMtu = clamped) }) { _, next ->
             putInt(KEY_MTU, next.mtu)
+            putInt(KEY_MTU_MANUAL, next.mtu)
+        }
+    }
+
+    fun setManualMtu(mtu: Int?) {
+        if (mtu != null) {
+            setMtu(mtu)
+            return
+        }
+        commit(updateState = { it.copy(mtu = ParanoidConfigBuilder.DEFAULT_MTU, manualMtu = null) }) { _, _ ->
+            remove(KEY_MTU)
+            putInt(KEY_MTU_MANUAL, 0)
         }
     }
 
