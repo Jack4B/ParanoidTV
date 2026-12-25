@@ -12,13 +12,36 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK_DIR="${ROOT_DIR}/.build-libbox"
+SHA_FILE="${ROOT_DIR}/scripts/sing-box-xhttp.sha"
+REPO_URL="https://github.com/VPN4TV/sing-box-xhttp.git"
 TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0"
 
-echo "[ParanoidTV] Preparing VPN4TV/sing-box-xhttp (branch bridge-udp)..."
-mkdir -p "${WORK_DIR}"
-if [ ! -d "${WORK_DIR}/sing-box-xhttp" ]; then
-    git clone --depth 1 --branch bridge-udp https://github.com/VPN4TV/sing-box-xhttp.git "${WORK_DIR}/sing-box-xhttp"
+if [ ! -f "${SHA_FILE}" ]; then
+    echo "[ParanoidTV][ERROR] Missing pinned SHA file: ${SHA_FILE}" >&2
+    exit 1
 fi
+SING_BOX_XHTTP_SHA="$(tr -d '[:space:]' < "${SHA_FILE}")"
+if [[ ! "${SING_BOX_XHTTP_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "[ParanoidTV][ERROR] Invalid sing-box-xhttp SHA in ${SHA_FILE}: '${SING_BOX_XHTTP_SHA}'" >&2
+    exit 1
+fi
+
+echo "[ParanoidTV] Preparing VPN4TV/sing-box-xhttp at pinned commit ${SING_BOX_XHTTP_SHA}..."
+mkdir -p "${WORK_DIR}"
+REPO_DIR="${WORK_DIR}/sing-box-xhttp"
+if [ ! -d "${REPO_DIR}/.git" ]; then
+    rm -rf "${REPO_DIR}"
+    git init "${REPO_DIR}"
+    git -C "${REPO_DIR}" remote add origin "${REPO_URL}"
+fi
+git -C "${REPO_DIR}" fetch --depth 1 origin "${SING_BOX_XHTTP_SHA}"
+git -C "${REPO_DIR}" checkout --force --detach "${SING_BOX_XHTTP_SHA}"
+ACTUAL_SHA="$(git -C "${REPO_DIR}" rev-parse HEAD)"
+if [ "${ACTUAL_SHA}" != "${SING_BOX_XHTTP_SHA}" ]; then
+    echo "[ParanoidTV][ERROR] Checked-out SHA mismatch: expected ${SING_BOX_XHTTP_SHA}, got ${ACTUAL_SHA}" >&2
+    exit 1
+fi
+echo "[ParanoidTV] Verified sing-box-xhttp HEAD == ${ACTUAL_SHA}"
 
 echo "[ParanoidTV] Installing sagernet gomobile/gobind v0.1.13..."
 go install -v github.com/sagernet/gomobile/cmd/gomobile@v0.1.13

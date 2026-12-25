@@ -52,12 +52,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Resolve sing-box-xhttp bridge-udp commit SHA
+      - name: Read pinned sing-box-xhttp commit SHA
         id: core
         run: |
-          SHA=$(git ls-remote https://github.com/VPN4TV/sing-box-xhttp.git refs/heads/bridge-udp | awk '{print $1}')
+          SHA=$(tr -d '[:space:]' < scripts/sing-box-xhttp.sha)
+          if [[ ! "${SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid pinned SHA in scripts/sing-box-xhttp.sha: '${SHA}'" >&2
+            exit 1
+          fi
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
-          echo "Resolved sing-box-xhttp bridge-udp SHA: ${SHA}"
+          echo "Pinned sing-box-xhttp SHA: ${SHA}"
 
       - name: Cache native libbox.aar
         id: cache-libbox
