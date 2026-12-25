@@ -60,6 +60,106 @@ class AutoConfigV2VectorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             gen.generate_access_code(11)
 
+    def test_cli_builds_vps_nodes_bundle(self):
+        import base64
+        import hashlib
+        import io
+        import tempfile
+        from contextlib import redirect_stdout
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        nodes = [
+            {
+                "name": "Polska",
+                "country_code": "PL",
+                "provider": "Proton VPN",
+                "uri": "vless://11111111-1111-4111-8111-111111111111@203.0.113.10:443?security=reality&pbk=KEY1&sni=www.youtube.com&type=tcp#Polska",
+            },
+            {
+                "name": "Niemcy",
+                "country_code": "DE",
+                "provider": "Proton VPN",
+                "uri": "vless://22222222-2222-4222-8222-222222222222@203.0.113.10:443?security=reality&pbk=KEY1&sni=www.youtube.com&type=tcp#Niemcy",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            nodes_file = Path(tmp) / "nodes.json"
+            nodes_file.write_text(json.dumps(nodes), encoding="utf-8")
+            out_dir = Path(tmp) / "out"
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = gen.main([
+                    "--name", "TestNodes",
+                    "--mode", "chaining",
+                    "--vps-nodes-file", str(nodes_file),
+                    "--vps-node", "Belgia|BE|vless://33333333-3333-4333-8333-333333333333@203.0.113.10:443?security=reality&pbk=KEY1&type=tcp#Belgia",
+                    "--out-dir", str(out_dir),
+                ])
+            self.assertEqual(rc, 0)
+            summary = json.loads(buf.getvalue())
+            self.assertEqual(summary["version"], 2)
+            self.assertEqual(summary["vps_nodes_count"], 3)
+
+            env = json.loads(Path(summary["file"]).read_text(encoding="utf-8"))
+            key = hashlib.pbkdf2_hmac(
+                "sha256",
+                summary["code"].encode("utf-8"),
+                base64.b64decode(env["salt"]),
+                gen.PBKDF2_ITERATIONS_V2,
+                dklen=32,
+            )
+            plain = json.loads(AESGCM(key).decrypt(base64.b64decode(env["iv"]), base64.b64decode(env["ct"]), None))
+            self.assertEqual(len(plain["vps_nodes"]), 3)
+            self.assertEqual(plain["vps_nodes"][0]["country_code"], "PL")
+            self.assertEqual(plain["vps_nodes"][2]["country_code"], "BE")
+
+    def test_embedded_autoconfig_server_serves_slot_and_status_and_blocks_traversal(self):
+        import re
+        import tempfile
+
+        script_text = (Path(__file__).resolve().parent / "oracle_autoconfig_setup.sh").read_text(encoding="utf-8")
+        m = re.search(r"cat >\"\$\{SERVER_BIN\}\" <<'PYEOF'\n(.*?)\nPYEOF", script_text, re.DOTALL)
+        self.assertIsNotNone(m, "Embedded server script not found in oracle_autoconfig_setup.sh")
+        ns = {}
+        exec(compile(m.group(1), "paranoid-autoconfig-server.py", "exec"), ns)
+        resolve_safe_path = ns["resolve_safe_path"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "data"
+            status_dir = root / "status"
+            status_dir.mkdir(parents=True)
+            slot_file = root / "0123456789abcdef.pconf"
+            slot_file.write_text('{"v":2}', encoding="utf-8")
+            status_file = status_dir / "0123456789abcdef.json"
+            status_file.write_text('{"status":"active"}', encoding="utf-8")
+            outside = Path(tmp) / "secret.json"
+            outside.write_text("SECRET", encoding="utf-8")
+
+            self.assertEqual(
+                Path(resolve_safe_path("/0123456789abcdef.pconf", str(root))).resolve(),
+                slot_file.resolve(),
+            )
+            self.assertEqual(
+                Path(resolve_safe_path("/status/0123456789abcdef.json", str(root))).resolve(),
+                status_file.resolve(),
+            )
+            self.assertEqual(
+                Path(resolve_safe_path("/status/0123456789abcdef.json?ts=123", str(root))).resolve(),
+                status_file.resolve(),
+            )
+            # Traversal and invalid paths rejected
+            for bad in [
+                "/",
+                "/../secret.json",
+                "/status/../0123456789abcdef.pconf",
+                "/status/../../secret.json",
+                "/status/%2e%2e/secret.json",
+                "/status/nothex1234567890.json",
+                "/0123456789abcdef.json",
+                "/status/0123456789abcdef.pconf",
+            ]:
+                self.assertIsNone(resolve_safe_path(bad, str(root)), f"Expected None for {bad}")
+
 
 if __name__ == "__main__":
     unittest.main()

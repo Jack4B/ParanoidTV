@@ -85,6 +85,39 @@ def encrypt_envelope(
     return json.dumps(envelope, separators=(",", ":"))
 
 
+def normalize_vps_node(raw: dict) -> dict:
+    if not isinstance(raw, dict):
+        raise ValueError("Każdy element vps_nodes musi być obiektem JSON.")
+    uri = str(raw.get("uri", "")).strip()
+    if not uri or not uri.lower().startswith(("vless://", "hy2://", "hysteria2://", "ss://")):
+        raise ValueError(f"Nieprawidłowy lub brakujący URI w vps_nodes: {uri!r}")
+    name = str(raw.get("name", "")).strip() or "Kraj"
+    cc = str(raw.get("country_code", "")).strip().upper()
+    provider = str(raw.get("provider", "")).strip() or "Proton VPN"
+    node = {
+        "name": name,
+        "provider": provider,
+        "uri": uri,
+    }
+    if cc:
+        node["country_code"] = cc
+    return node
+
+
+def parse_vps_node_cli(spec: str) -> dict:
+    spec = spec.strip()
+    if spec.startswith("{"):
+        return normalize_vps_node(json.loads(spec))
+    parts = [p.strip() for p in spec.split("|")]
+    if len(parts) == 3:
+        name, cc, uri = parts
+        return normalize_vps_node({"name": name, "country_code": cc, "uri": uri})
+    if len(parts) == 4:
+        name, cc, provider, uri = parts
+        return normalize_vps_node({"name": name, "country_code": cc, "provider": provider, "uri": uri})
+    raise ValueError("Format --vps-node: 'Nazwa|CC|vless://...' lub 'Nazwa|CC|Dostawca|vless://...' albo JSON.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Buduje zaszyfrowany plik .pconf (v2) z losowym kodem Crockford Base32."
@@ -97,6 +130,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--name", default="Pakiet Startowy", help="Nazwa pakietu wyświetlana po imporcie")
     parser.add_argument("--vps", default="", help="Link vless://... (opcjonalnie)")
+    parser.add_argument(
+        "--vps-nodes-file",
+        default="",
+        help="Ścieżka do pliku JSON z tablicą węzłów Server-Side Chaining (vps_nodes)",
+    )
+    parser.add_argument(
+        "--vps-node",
+        action="append",
+        default=[],
+        help="Pojedynczy węzeł kraju: 'Nazwa|CC|vless://...' lub 'Nazwa|CC|Dostawca|vless://...' (można powtarzać)",
+    )
     parser.add_argument(
         "--mode",
         default="chaining",
@@ -124,9 +168,32 @@ def main(argv: list[str] | None = None) -> int:
         conf_text = path.read_text(encoding="utf-8").strip()
         profiles.append({"name": path.stem, "conf": conf_text})
 
+    vps_nodes = []
+    if args.vps_nodes_file:
+        nodes_path = Path(args.vps_nodes_file)
+        if not nodes_path.is_file():
+            print(f"[BŁĄD] Nie znaleziono pliku --vps-nodes-file: {nodes_path}", file=sys.stderr)
+            return 1
+        try:
+            loaded = json.loads(nodes_path.read_text(encoding="utf-8"))
+            if not isinstance(loaded, list):
+                raise ValueError("Plik --vps-nodes-file musi zawierać tablicę JSON.")
+            for item in loaded:
+                vps_nodes.append(normalize_vps_node(item))
+        except Exception as exc:
+            print(f"[BŁĄD] Nieprawidłowy --vps-nodes-file: {exc}", file=sys.stderr)
+            return 1
+
+    for raw_node in args.vps_node:
+        try:
+            vps_nodes.append(parse_vps_node_cli(raw_node))
+        except Exception as exc:
+            print(f"[BŁĄD] Nieprawidłowy --vps-node: {exc}", file=sys.stderr)
+            return 1
+
     vps_uri = args.vps.strip()
-    if not vps_uri and not profiles:
-        print("[BŁĄD] Podaj co najmniej jeden plik --conf lub link --vps.", file=sys.stderr)
+    if not vps_uri and not profiles and not vps_nodes:
+        print("[BŁĄD] Podaj co najmniej jeden --conf, --vps lub --vps-node/--vps-nodes-file.", file=sys.stderr)
         return 1
 
     payload = {
@@ -139,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     }
     if vps_uri:
         payload["vps_uri"] = vps_uri
+    if vps_nodes:
+        payload["vps_nodes"] = vps_nodes
 
     plain_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     encrypted = encrypt_envelope(plain_json, code)
@@ -155,7 +224,8 @@ def main(argv: list[str] | None = None) -> int:
         "slot": filename,
         "code": code,
         "profiles_count": len(profiles),
-        "has_vps": bool(vps_uri),
+        "vps_nodes_count": len(vps_nodes),
+        "has_vps": bool(vps_uri or vps_nodes),
     }))
     return 0
 

@@ -29,24 +29,56 @@ echo "================================================================"
 echo " ParanoidTV — Serwer Auto-Config (.pconf) na porcie ${PORT}/TCP"
 echo "================================================================"
 
-echo "[1/4] Tworzenie katalogu pakietów ${DATA_DIR}..."
-mkdir -p "${DATA_DIR}"
-chown "${OWNER_USER}:${OWNER_USER}" "${DATA_DIR}"
-chmod 755 "${DATA_DIR}"
+echo "[1/4] Tworzenie katalogu pakietów ${DATA_DIR} (wraz z podkatalogiem status/)..."
+mkdir -p "${DATA_DIR}/status"
+chown -R "${OWNER_USER}:${OWNER_USER}" "${DATA_DIR}"
+chmod 755 "${DATA_DIR}" "${DATA_DIR}/status"
 
-echo "[2/4] Instalacja minimalistycznego serwera HTTP (bez listowania)..."
+echo "[2/4] Instalacja minimalistycznego serwera HTTP (bez listowania i bez wyjścia poza katalog)..."
 cat >"${SERVER_BIN}" <<'PYEOF'
 #!/usr/bin/env python3
-"""Minimal read-only HTTP server for encrypted ParanoidTV .pconf bundles."""
+"""Minimal read-only HTTP server for encrypted ParanoidTV .pconf bundles and /status/<16hex>.json."""
 import http.server
 import os
 import re
 import socketserver
-import sys
 
 DATA_DIR = os.environ.get("AUTOCONFIG_DIR", "/var/lib/paranoid-autoconfig")
 PORT = int(os.environ.get("AUTOCONFIG_PORT", "8443"))
 VALID_SLOT_RE = re.compile(r"^/([a-f0-9]{16}\.pconf)$")
+VALID_STATUS_RE = re.compile(r"^/status/([a-f0-9]{16}\.json)$")
+
+
+def resolve_safe_path(request_path: str, data_dir: str = DATA_DIR) -> str | None:
+    """Resolve ONLY /<16hex>.pconf or /status/<16hex>.json strictly inside data_dir."""
+    path = request_path.split("?", 1)[0]
+    if ".." in path or "\\" in path or "%" in path or "\x00" in path:
+        return None
+
+    slot_match = VALID_SLOT_RE.match(path)
+    if slot_match:
+        base_dir = data_dir
+        filename = slot_match.group(1)
+    else:
+        status_match = VALID_STATUS_RE.match(path)
+        if not status_match:
+            return None
+        base_dir = os.path.join(data_dir, "status")
+        filename = status_match.group(1)
+
+    candidate = os.path.join(base_dir, filename)
+    if os.path.islink(candidate):
+        return None
+    base_real = os.path.realpath(base_dir)
+    target_real = os.path.realpath(candidate)
+    try:
+        if os.path.commonpath([base_real, target_real]) != base_real:
+            return None
+    except ValueError:
+        return None
+    if not os.path.isfile(target_real):
+        return None
+    return target_real
 
 
 class ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -63,14 +95,8 @@ class AutoConfigHandler(http.server.BaseHTTPRequestHandler):
         return
 
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
-        match = VALID_SLOT_RE.match(path)
-        if not match:
-            self.send_error(404)
-            return
-
-        full_path = os.path.join(DATA_DIR, match.group(1))
-        if not os.path.isfile(full_path):
+        full_path = resolve_safe_path(self.path)
+        if not full_path:
             self.send_error(404)
             return
 
@@ -89,9 +115,8 @@ class AutoConfigHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def do_HEAD(self):
-        path = self.path.split("?", 1)[0]
-        match = VALID_SLOT_RE.match(path)
-        if not match or not os.path.isfile(os.path.join(DATA_DIR, match.group(1))):
+        full_path = resolve_safe_path(self.path)
+        if not full_path:
             self.send_error(404)
             return
         self.send_response(200)
