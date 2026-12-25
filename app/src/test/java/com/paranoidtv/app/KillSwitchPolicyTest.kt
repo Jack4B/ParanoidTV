@@ -137,4 +137,39 @@ class KillSwitchPolicyTest {
         assertTrue(KillSwitchPolicy.shouldStopServiceAfterStop(stopSeq = 5L, latestCommandSeq = 5L))
         assertFalse(KillSwitchPolicy.shouldStopServiceAfterStop(stopSeq = 5L, latestCommandSeq = 6L))
     }
+
+    @Test
+    fun startedByUserTransitionMatchesVpnServiceStopRevokePauseAndFailStartPaths() {
+        val vault = InMemorySharedPreferences()
+        val flags = InMemorySharedPreferences()
+        com.paranoidtv.app.storage.SecureStorage.initForTest(vault, flags, usingFallback = false)
+
+        // 1. failStart: NIE czyści startedByUser
+        com.paranoidtv.app.storage.SecureStorage.startedByUser = true
+        if (KillSwitchPolicy.shouldClearStartedByUser(userInitiatedStop = false, systemRevoked = false, startFailed = true)) {
+            com.paranoidtv.app.storage.SecureStorage.startedByUser = false
+        }
+        assertTrue(com.paranoidtv.app.storage.SecureStorage.startedByUser)
+
+        // 2. Tymczasowa pauza (QR): NIE czyści startedByUser
+        if (KillSwitchPolicy.shouldClearStartedByUser(userInitiatedStop = false, systemRevoked = false, startFailed = false)) {
+            com.paranoidtv.app.storage.SecureStorage.startedByUser = false
+        }
+        assertTrue(com.paranoidtv.app.storage.SecureStorage.startedByUser)
+
+        // 3. Świadome rozłączenie użytkownika: czyści startedByUser (zarówno w vault jak i plain flags)
+        if (KillSwitchPolicy.shouldClearStartedByUser(userInitiatedStop = true, systemRevoked = false, startFailed = false)) {
+            com.paranoidtv.app.storage.SecureStorage.startedByUser = false
+        }
+        assertFalse(com.paranoidtv.app.storage.SecureStorage.startedByUser)
+        assertFalse(flags.getBoolean("started_by_user", true))
+
+        // 4. onRevoke(): czyści startedByUser
+        com.paranoidtv.app.storage.SecureStorage.startedByUser = true
+        if (KillSwitchPolicy.shouldClearStartedByUser(userInitiatedStop = false, systemRevoked = true, startFailed = false)) {
+            com.paranoidtv.app.storage.SecureStorage.startedByUser = false
+        }
+        assertFalse(com.paranoidtv.app.storage.SecureStorage.startedByUser)
+        assertFalse(flags.getBoolean("started_by_user", true))
+    }
 }

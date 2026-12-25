@@ -52,9 +52,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.tv.material3.Text
 import com.paranoidtv.app.BuildConfig
+import com.paranoidtv.app.privacy.LogPrivacy
 import com.paranoidtv.app.privacy.MemoryLogStore
 import com.paranoidtv.app.storage.SecureStorage
 import com.paranoidtv.app.transfer.ConfigImporter
@@ -70,16 +73,23 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
-    private sealed class PendingImportAction(val summary: ViewImportHelper.PendingSummary) {
+    internal sealed class PendingImportAction(val summary: ViewImportHelper.PendingSummary) {
         class DeepLink(val rawUri: String, summary: ViewImportHelper.PendingSummary) : PendingImportAction(summary)
         class FileUri(val uri: Uri, summary: ViewImportHelper.PendingSummary) : PendingImportAction(summary)
+    }
+
+    internal class MainImportViewModel : ViewModel() {
+        val pendingImportStore = ViewImportHelper.PendingImportStore<PendingImportAction>()
+        val importBannerState = mutableStateOf<String?>(null)
+    }
+
+    private val importViewModel: MainImportViewModel by lazy {
+        ViewModelProvider(this)[MainImportViewModel::class.java]
     }
 
     private var lastBackEventTime = 0L
     private var requestedNotifications = false
     private var lastHandledViewIntentSignature: String? = null
-    private val importBannerState = mutableStateOf<String?>(null)
-    private val pendingViewImportState = mutableStateOf<PendingImportAction?>(null)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -133,16 +143,16 @@ class MainActivity : ComponentActivity() {
                         onPickConfigFile = { launchConfigPicker() },
                         onImportRawText = { raw, name -> importRawConfig(raw, name) },
                         importBanner = null,
-                        onClearImportBanner = { importBannerState.value = null },
+                        onClearImportBanner = { importViewModel.importBannerState.value = null },
                     )
 
                     // Globalny baner wyniku importu — widoczny niezależnie od otwartego ekranu (TV i Mobile)
-                    val banner = importBannerState.value
+                    val banner = importViewModel.importBannerState.value
                     if (!banner.isNullOrBlank()) {
                         GlobalImportResultBanner(
                             message = banner,
                             isMobile = BuildConfig.IS_MOBILE_UI,
-                            onDismiss = { importBannerState.value = null },
+                            onDismiss = { importViewModel.importBannerState.value = null },
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .then(if (BuildConfig.IS_MOBILE_UI) Modifier.statusBarsPadding() else Modifier)
@@ -150,17 +160,18 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Ekran potwierdzenia importu z linku paranoid(s):// lub pliku ACTION_VIEW (domyślny fokus: Anuluj)
-                    val pending = pendingViewImportState.value
+                    // Ekran potwierdzenia importu z linku paranoid(s):// lub pliku ACTION_VIEW
+                    // Stan w ViewModel przetrwa obrót ekranu bez ponownego importu i bez zapisywania kodu dostępu w Bundle/logach.
+                    val pending by importViewModel.pendingImportStore.pending.collectAsState()
                     if (pending != null) {
                         ViewImportConfirmDialog(
-                            summary = pending.summary,
-                            onCancel = { pendingViewImportState.value = null },
+                            summary = pending!!.summary,
+                            onCancel = { importViewModel.pendingImportStore.clear() },
                             onConfirm = {
-                                pendingViewImportState.value = null
-                                when (pending) {
-                                    is PendingImportAction.DeepLink -> importRawConfig(pending.rawUri, null)
-                                    is PendingImportAction.FileUri -> importFromUri(pending.uri)
+                                val action = importViewModel.pendingImportStore.consumeOnce() ?: return@ViewImportConfirmDialog
+                                when (action) {
+                                    is PendingImportAction.DeepLink -> importRawConfig(action.rawUri, null)
+                                    is PendingImportAction.FileUri -> importFromUri(action.uri)
                                 }
                             },
                         )
@@ -176,7 +187,7 @@ class MainActivity : ComponentActivity() {
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     val ok = SecureStorage.retryOpenVault(this@MainActivity)
                                     withContext(Dispatchers.Main) {
-                                        importBannerState.value = if (ok) {
+                                        importViewModel.importBannerState.value = if (ok) {
                                             "✓ Przywrócono dostęp do zaszyfrowanego magazynu."
                                         } else {
                                             "✗ Keystore nadal niedostępny — dane nie zostały usunięte."
@@ -188,7 +199,7 @@ class MainActivity : ComponentActivity() {
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     val res = SecureStorage.resetVaultWithUserConsent(this@MainActivity)
                                     withContext(Dispatchers.Main) {
-                                        importBannerState.value = res.fold(
+                                        importViewModel.importBannerState.value = res.fold(
                                             onSuccess = { "✓ Utworzono nowy zaszyfrowany magazyn." },
                                             onFailure = { "✗ ${it.message ?: "Reset magazynu nie powiódł się."}" },
                                         )
@@ -274,7 +285,7 @@ class MainActivity : ComponentActivity() {
                 arrayOf("text/plain", "application/octet-stream", "application/x-wireguard-config", "*/*"),
             )
         }.onFailure {
-            importBannerState.value = "✗ Brak systemowego menedżera plików — użyj opcji Importuj przez QR lub Schowek."
+            importViewModel.importBannerState.value = "✗ Brak systemowego menedżera plików — użyj opcji Importuj przez QR lub Schowek."
         }
     }
 
@@ -282,9 +293,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             val result = ConfigImporter.importRaw(rawText, suggestedName)
             withContext(Dispatchers.Main) {
-                importBannerState.value = result.fold(
-                    onSuccess = { "✓ $it" },
-                    onFailure = { "✗ ${it.message ?: "Błąd importu konfiguracji"}" },
+                importViewModel.importBannerState.value = result.fold(
+                    onSuccess = { "✓ ${LogPrivacy.redact(it)}" },
+                    onFailure = { "✗ ${LogPrivacy.redact(it.message ?: "Błąd importu konfiguracji")}" },
                 )
             }
         }
@@ -322,10 +333,12 @@ class MainActivity : ComponentActivity() {
         intent.putExtra(EXTRA_VIEW_INTENT_HANDLED, true)
         intent.data = null
 
-        pendingViewImportState.value = when (summary.kind) {
-            ViewImportHelper.SourceKind.DEEP_LINK -> PendingImportAction.DeepLink(uri.toString(), summary)
-            ViewImportHelper.SourceKind.FILE_URI -> PendingImportAction.FileUri(uri, summary)
-        }
+        importViewModel.pendingImportStore.setPending(
+            when (summary.kind) {
+                ViewImportHelper.SourceKind.DEEP_LINK -> PendingImportAction.DeepLink(uri.toString(), summary)
+                ViewImportHelper.SourceKind.FILE_URI -> PendingImportAction.FileUri(uri, summary)
+            },
+        )
     }
 
     private fun importFromUri(uri: Uri) {
@@ -347,9 +360,9 @@ class MainActivity : ComponentActivity() {
                 ConfigImporter.importRaw(text, filename).getOrThrow()
             }
             withContext(Dispatchers.Main) {
-                importBannerState.value = result.fold(
-                    onSuccess = { "✓ $it" },
-                    onFailure = { "✗ ${it.message ?: "Błąd importu pliku"}" },
+                importViewModel.importBannerState.value = result.fold(
+                    onSuccess = { "✓ ${LogPrivacy.redact(it)}" },
+                    onFailure = { "✗ ${LogPrivacy.redact(it.message ?: "Błąd importu pliku")}" },
                 )
             }
         }

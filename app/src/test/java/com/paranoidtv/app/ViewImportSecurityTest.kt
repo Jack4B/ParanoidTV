@@ -86,5 +86,30 @@ class ViewImportSecurityTest {
                 lastHandledSignature = sig,
             ),
         )
+        // Sygnatura zapisywana w savedInstanceState jest skrótem SHA-256 i NIGDY nie zawiera kodu dostępu!
+        assertFalse(sig!!.contains("CODE12345678"))
+        assertEquals(64, sig.length)
+    }
+
+    @Test
+    fun pendingImportStoreSurvivesRotationAndConsumesExactlyOnceWithoutLeakingCodeInLogs() {
+        val store = ViewImportHelper.PendingImportStore<String>()
+        val secretLink = "paranoids://vpn.example.org:8443/e923dba6548665e5.pconf#TOPSECRET999"
+        store.setPending(secretLink)
+
+        // Symulacja obrotu ekranu: ViewModel utrzymuje stan, dialog nadal widoczny
+        assertEquals(secretLink, store.pending.value)
+
+        // Jednorazowe potwierdzenie konsumuje akcję dokładnie raz (brak ponownego importu)
+        assertEquals(secretLink, store.consumeOnce())
+        assertNull(store.pending.value)
+        assertNull(store.consumeOnce())
+
+        // LogPrivacy nigdy nie zapisze kodu dostępu w logach
+        com.paranoidtv.app.privacy.MemoryLogStore.clear()
+        com.paranoidtv.app.privacy.MemoryLogStore.warn("Import failed for $secretLink")
+        val logged = com.paranoidtv.app.privacy.MemoryLogStore.lines.value.last().message
+        assertFalse(logged.contains("TOPSECRET999"))
+        assertTrue(logged.contains("paranoids://<redacted>"))
     }
 }

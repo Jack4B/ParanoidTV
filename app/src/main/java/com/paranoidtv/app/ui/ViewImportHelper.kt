@@ -1,6 +1,10 @@
 package com.paranoidtv.app.ui
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.net.URI
+import java.security.MessageDigest
 
 /**
  * Czyste helpery (testowalne na JVM) do bezpiecznej obsługi intencji `ACTION_VIEW`
@@ -61,9 +65,43 @@ object ViewImportHelper {
         return sig != lastHandledSignature
     }
 
+    /**
+     * Zwraca skrót SHA-256 intencji zamiast surowego URI, dzięki czemu `savedInstanceState`
+     * ani logi nigdy nie przechowują jawnego kodu dostępu z fragmentu `#...`.
+     */
     fun intentSignature(action: String?, dataString: String?): String? {
         val data = dataString?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val act = action?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return "$act|$data"
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$act|$data".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Trzymany wyłącznie w pamięci RAM (w `ViewModel`) stan oczekującego potwierdzenia importu.
+     * Przetrwa obrót ekranu bez ponownego importu i bez zapisywania kodu dostępu w `Bundle`/logach.
+     */
+    class PendingImportStore<T> {
+        private val lock = Any()
+        private val _pending = MutableStateFlow<T?>(null)
+        val pending: StateFlow<T?> = _pending.asStateFlow()
+
+        fun setPending(item: T) {
+            synchronized(lock) {
+                _pending.value = item
+            }
+        }
+
+        fun consumeOnce(): T? = synchronized(lock) {
+            val current = _pending.value ?: return@synchronized null
+            _pending.value = null
+            current
+        }
+
+        fun clear() {
+            synchronized(lock) {
+                _pending.value = null
+            }
+        }
     }
 }
