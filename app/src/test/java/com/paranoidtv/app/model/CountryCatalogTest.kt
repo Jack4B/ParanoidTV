@@ -8,11 +8,13 @@ class CountryCatalogTest {
     @Test
     fun ordinaryWordsDoNotMatchCountries() {
         assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("Serwer at home"))
+        assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("SERVER AT HOME"))
+        assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("my vpn"))
+        assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("moj serwer"))
         assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("VPN in office"))
         assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("No limit box"))
         assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("My server by me"))
         assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("It is fast"))
-        assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("SERVER AT HOME"))
         assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("Usage profile"))
         assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("Badania domowe"))
         assertEquals(CountryCatalog.UNKNOWN_COUNTRY, CountryCatalog.inferCountry("Climate router"))
@@ -21,6 +23,16 @@ class CountryCatalogTest {
     @Test
     fun realServerLabelsAndCountryNamesStillMatch() {
         assertEquals("Niemcy", CountryCatalog.inferCountry("wg-DE-539"))
+        assertEquals("Niemcy", CountryCatalog.inferCountry("wg-de-539"))
+        assertEquals("Polska", CountryCatalog.inferCountry("wg-pl-12.conf"))
+        assertEquals("Holandia", CountryCatalog.inferCountry("proton_nl_free"))
+        assertEquals("USA", CountryCatalog.inferCountry("us-free-5"))
+        assertEquals("Niemcy", CountryCatalog.inferCountry("Proton DE"))
+        assertEquals("Niemcy", CountryCatalog.inferCountry("DE Proton"))
+        assertEquals("Niemcy", CountryCatalog.inferCountry("Serwer DE"))
+        assertEquals("USA", CountryCatalog.inferCountry("US Free 12"))
+        assertEquals("USA", CountryCatalog.inferCountry("Proton US"))
+        assertEquals("Szwecja", CountryCatalog.inferCountry("Proton SE"))
         assertEquals("Polska", CountryCatalog.inferCountry("polska-PL-267"))
         assertEquals("Austria", CountryCatalog.inferCountry("wg-AT-14"))
         assertEquals("Andora", CountryCatalog.inferCountry("wg-AD-32"))

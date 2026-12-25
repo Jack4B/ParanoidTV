@@ -108,15 +108,19 @@ object CountryCatalog {
     private val BY_POLISH_LOWER: Map<String, Entry> =
         ENTRIES.associateBy { it.polishName.lowercase() }
 
-    // Tylko wielkie litery ISO-2 (zwykłe słowa małymi literami jak "at", "in", "no", "is", "by" nie pasują).
-    private val ISO_TOKEN_REGEX = Regex("""(?<![A-Za-z])([A-Z]{2})(?![A-Za-z])""")
+    // Tokeny ISO-2 wielkimi literami (np. "Proton DE", "US Free 12", "wg-DE-539").
+    private val UPPER_ISO_TOKEN_REGEX = Regex("""(?<![A-Za-z])([A-Z]{2})(?![A-Za-z])""")
 
-    // Dwuliterowe kody ISO, które w tekście z wielkimi literami mogą być zwykłymi słowami (np. "SERVER AT HOME").
+    // Tokeny ISO-2 małymi literami w nazwach technicznych z separatorem (np. "wg-de-539", "wg-pl-12.conf", "proton_nl_free", "us-free-5").
+    private val STRUCTURED_LOWER_ISO_REGEX = Regex("""(?<![A-Za-z])([a-z]{2})(?![A-Za-z])""")
+
+    // Dwuliterowe kody ISO, które w zdaniach mogą być zwykłymi słowami (np. "SERVER AT HOME").
     private val AMBIGUOUS_PROSE_ISO = setOf(
         "AD", "AL", "AM", "AT", "BE", "BY", "CO", "DE", "ID", "IL", "IN", "IS", "IT", "ME", "MY", "NO", "PE", "SE", "SI", "US",
     )
 
     private val STRUCTURED_DELIMS = setOf('-', '_', '#', '.', '/', ':')
+    private val LOWER_STRUCTURED_DELIMS = setOf('-', '_', '#')
 
     private fun isWordBoundaryMatch(textLower: String, termLower: String): Boolean {
         var idx = textLower.indexOf(termLower)
@@ -136,10 +140,22 @@ object CountryCatalog {
         if (trimmed.equals(code, ignoreCase = false)) return false
         val before = haystack.getOrNull(range.first - 1)
         val after = haystack.getOrNull(range.last + 1)
-        // Jeśli kod styka się z separatorem technicznym (-, _, #, ., /, :) lub cyfrą, to jest identyfikatorem serwera (np. wg-DE-539, AT-01).
+        // Jeśli kod styka się z separatorem technicznym (-, _, #, ., /, :) lub cyfrą, to jest identyfikatorem serwera.
         if (before in STRUCTURED_DELIMS || after in STRUCTURED_DELIMS) return false
         if (before?.isDigit() == true || after?.isDigit() == true) return false
-        return true
+
+        // Cały napis WIELKIMI LITERAMI (np. "SERVER AT HOME", "VPN IN OFFICE") — traktuj niejednoznaczny kod jako słowo.
+        val isAllCapsText = haystack.any { it.isLetter() } && haystack.none { it.isLowerCase() }
+        if (isAllCapsText) return true
+
+        // Niejednoznaczny kod w środku zdania, otoczony spacjami i literowymi słowami z obu stron (np. "Serwer AT home").
+        val leftTrimmed = haystack.substring(0, range.first).trimEnd()
+        val rightTrimmed = haystack.substring(range.last + 1).trimStart()
+        val hasWordBefore = leftTrimmed.lastOrNull()?.isLetter() == true
+        val hasWordAfter = rightTrimmed.firstOrNull()?.isLetter() == true
+        if (hasWordBefore && hasWordAfter) return true
+
+        return false
     }
 
     fun countryNameForIso(iso2: String): String? =
@@ -156,18 +172,28 @@ object CountryCatalog {
     fun inferEntry(haystack: String): Entry? {
         if (haystack.isBlank()) return null
 
-        // 1. Tokeny ISO-2 wielkimi literami (np. "polska-PL-267", "wg-DE-539", "CH-Zurich-AWG", "NL-FREE#1")
-        for (m in ISO_TOKEN_REGEX.findAll(haystack)) {
+        // 1. Tokeny ISO-2 wielkimi literami (np. "polska-PL-267", "wg-DE-539", "Proton DE", "US Free 12", "Proton SE")
+        for (m in UPPER_ISO_TOKEN_REGEX.findAll(haystack)) {
             val code = m.groupValues[1]
             if (isLikelyProseWord(haystack, m.range, code)) continue
             BY_ISO[code]?.let { return it }
         }
 
-        // 2. Pełna polska nazwa kraju z zachowaniem granic słów
+        // 2. Tokeny ISO-2 małymi literami wyłącznie przy separatorach technicznych (-, _, #), np. "wg-de-539", "proton_nl_free", "us-free-5"
+        for (m in STRUCTURED_LOWER_ISO_REGEX.findAll(haystack)) {
+            val before = haystack.getOrNull(m.range.first - 1)
+            val after = haystack.getOrNull(m.range.last + 1)
+            if (before in LOWER_STRUCTURED_DELIMS || after in LOWER_STRUCTURED_DELIMS) {
+                val code = m.groupValues[1].uppercase()
+                BY_ISO[code]?.let { return it }
+            }
+        }
+
+        // 3. Pełna polska nazwa kraju z zachowaniem granic słów
         val lower = haystack.lowercase()
         ENTRIES.firstOrNull { isWordBoundaryMatch(lower, it.polishName.lowercase()) }?.let { return it }
 
-        // 3. Alias angielski / miasto z zachowaniem granic słów (np. "switzerland", "germany", "amsterdam")
+        // 4. Alias angielski / miasto z zachowaniem granic słów (np. "switzerland", "germany", "amsterdam")
         ENTRIES.firstOrNull { entry ->
             entry.aliases.any { alias ->
                 alias.length >= 4 && isWordBoundaryMatch(lower, alias)
