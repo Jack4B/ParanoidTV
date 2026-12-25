@@ -50,25 +50,31 @@ Dodatkowo w wersji mobilnej:
 
 | Tryb | Silnik / protokół | Wymagania | Zastosowanie |
 | :--- | :--- | :--- | :--- |
-| **Off** | Natywny endpoint WireGuard (`sing-box`, MTU `1280`) | Profil `.conf` (np. Proton VPN) | Maksymalna szybkość w sieciach bez DPI |
+| **Off** | Natywny endpoint WireGuard (`sing-box`, priorytet MTU: ręczne → `.conf` → `1280`) | Profil `.conf` (np. Proton VPN) | Maksymalna szybkość w sieciach bez DPI |
 | **AmneziaWG** | `wireproxy-awg` (losowe pakiety junk + parametry `Jc/Jmin/Jmax/S1/S2/H1-H4`) | Profil `.conf` (Proton / AmneziaWG) | Skuteczne maskowanie nagłówków WireGuard przed DPI |
 | **Hysteria2** | Natywny `sing-box` (QUIC / HTTP3) | URI `hy2://` własnego VPS | Wysoka przepustowość przy silnym dławieniu UDP |
 | **VLESS + Reality** | Natywny `sing-box` (TLS 1.3 + uTLS) | URI `vless://` własnego VPS | Ruch nieodróżnialny od zwykłego HTTPS |
 | **Shadowsocks** | Natywny `sing-box` (`ss://`) | URI `ss://` własnego VPS | Lekkie proxy awaryjne |
-| **Chaining** | Własny VPS (Reality / Hysteria2) → Proton WireGuard (`detour`) | Profil `.conf` + URI własnego VPS | Podwójna izolacja: maskowanie na VPS + wyjście przez Proton |
+| **Chaining** | Własny VPS (Reality / Hysteria2) → Proton WireGuard (klient `detour` lub Server-Side `vps_nodes`) | Profil `.conf` + VPS lub pakiet `vps_nodes` | Podwójna izolacja: maskowanie na VPS + wyjście przez Proton |
 
 ---
 
 ## Prywatność i bezpieczeństwo sieciowe
 
 - **Zero telemetrii** — brak crash uploaderów, brak Google Play Core, brak zdalnych API i subskrypcji.
-- **Zero logów na dysku** — logi sesji działają wyłącznie w kołowym buforze w pamięci RAM (maks. 300 linii) z automatyczną redakcją kluczy prywatnych i tokenów.
-- **Szyfrowany magazyn** — profile WireGuard, konfiguracje VPS i ustawienia są szyfrowane przez `EncryptedSharedPreferences` + **Android Keystore** (`android:allowBackup="false"`).
-- **Twardy Kill Switch** — w razie błędu lub zerwania tunelu utrzymuje blokujący interfejs TUN bez `allowBypass()`, całkowicie odcinając ruch poza VPN (+ skrót do systemowego *Always-on VPN*).
+- **Zero logów na dysku** — logi sesji działają wyłącznie w kołowym buforze w pamięci RAM (maks. 300 linii) z automatyczną redakcją kluczy prywatnych, UUID, linków VPS oraz pełnych linków `paranoid://` / `paranoids://` (wraz z kodem po `#`).
+- **Szyfrowany magazyn** — profile WireGuard, konfiguracje VPS i ustawienia są szyfrowane przez `EncryptedSharedPreferences` + **Android Keystore** (`android:allowBackup="false"`). Przy błędzie Keystore aplikacja ponawia próbę i **nigdy nie kasuje automatycznie danych ani klucza** — ewentualny reset wymaga świadomego potwierdzenia użytkownika.
+- **Kill Switch** — utrzymuje blokujący interfejs TUN bez `allowBypass()` przy błędzie tunelu lub starcie bez sieci. **Ważne:** pełną ochronę w przypadku ubicia procesu aplikacji przez system daje wyłącznie włączenie systemowego **Always-on VPN z blokadą połączeń bez VPN** w ustawieniach Androida (skrót w Ustawieniach aplikacji).
+- **Bezpieczny import (QR LAN i Auto-Config v2):**
+  - Import z linków `paranoid://` / `paranoids://` oraz plików `ACTION_VIEW` wymaga potwierdzenia z podglądem hosta/nazwy pliku (domyślny fokus na **Anuluj**) i odrzuca pakiety nieszyfrowane oraz przestarzałe v1.
+  - Pakiety Auto-Config **v2** (`scripts/build_autoconfig_bundle.py`) używają losowych kodów Crockford Base32 (min. 12 znaków z `secrets`), osobnego wyprowadzenia nazwy slotu i klucza AES-256-GCM przez PBKDF2-HMAC-SHA256 (**600 000 iteracji** przypisanych na stałe do wersji `v=2`).
+  - **Uwaga o `AUTOCONFIG_BASE_URL`:** wartość opcjonalnej zmiennej budowania `AUTOCONFIG_BASE_URL` jest kompilowana do `BuildConfig` publicznego pliku APK, więc **nie jest tajna** (nie traktuj jej jako sekretu — bezpieczeństwo pakietów zapewnia szyfrowanie v2 i losowy kod dostępu).
+  - Status dostępu (`/status/<16 hex>.json`) jest wyłącznie informacyjny (niepodpisany, nigdy nie blokuje połączenia) i automatycznie odpytywany tylko przy aktywnym tunelu (`STARTED`).
+  - Lokalny serwer importu **QR LAN (60 s)** używa losowego tokena URL (10 znaków), limitu równoczesnych połączeń i zamyka się automatycznie po 10 błędnych próbach.
 - **Szyfrowany DNS (DoH + TLS SNI) + DNS Leak Protection** — przechwytywanie zapytań DNS (port `53` → DoH w tunelu) po surowym IP z jawnym SNI (zero pętli DNS i zero UDP 53):
+  - **Cloudflare** (`1.1.1.1` / `cloudflare-dns.com`)
   - **Quad9** (`9.9.9.9` / `dns.quad9.net`)
   - **Mullvad** (`194.242.2.2` / `dns.mullvad.net`)
-  - **Cloudflare** (`1.1.1.1` / `cloudflare-dns.com`)
 - **Blokada IPv6** — zapobiega wyciekom IPv6 przy profilach IPv4.
 - **Split Tunneling** — wykluczanie wybranych aplikacji z tunelu VPN.
 
@@ -90,14 +96,14 @@ flowchart LR
 
 ## Pobieranie gotowych APK (GitHub Releases)
 
-Gotowe, podpisane, natywne pliki APK są publikowane w [GitHub Releases](https://github.com/Jack4B/ParanoidTV/releases):
-- **`ParanoidVPN-vX.Y.Z-mobile.apk`** — wersja na telefon (**Realme GT 7T** / Android 15, `com.paranoidtv.mobile`).
+Gotowe, podpisane, produkcyjne (release) pliki APK są publikowane w [GitHub Releases](https://github.com/Jack4B/ParanoidTV/releases) (warianty `debug` nie są publikowane w wydaniach):
+- **`ParanoidVPN-vX.Y.Z-mobile.apk`** — wersja na telefon (**Android Mobile**, `com.paranoidtv.mobile`).
 - **`ParanoidTV-vX.Y.Z-tv.apk`** — wersja na **Android TV** (**Leelbox L1**, `com.paranoidtv.app`).
 
 ```bash
 # Instalacja przez ADB na telefonie lub TV
-adb install -r ParanoidVPN-v0.2.0-mobile.apk
-adb install -r ParanoidTV-v0.2.0-tv.apk
+adb install -r ParanoidVPN-vX.Y.Z-mobile.apk
+adb install -r ParanoidTV-vX.Y.Z-tv.apk
 ```
 
 ---
@@ -113,6 +119,8 @@ adb install -r ParanoidTV-v0.2.0-tv.apk
 Jeśli w katalogu `app/libs/` nie ma jeszcze pliku `libbox.aar`, Gradle automatycznie kompiluje projekt z lekkim modułem `:libbox-stub` (`BuildConfig.HAS_LIBBOX_NATIVE = false`).
 
 ### 2. Pełny build produkcyjny z natywnym rdzeniem `libbox.aar`
+
+Źródłowy commit `sing-box-xhttp` jest przypięty na stałe w pliku [`scripts/sing-box-xhttp.sha`](scripts/sing-box-xhttp.sha) (weryfikowanym zarówno przez `scripts/build_libbox.sh`, jak i CI).
 
 ```bash
 bash scripts/build_libbox.sh
