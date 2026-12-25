@@ -358,7 +358,16 @@ def parse_wg_conf(path: Path) -> dict:
         if target is not None:
             target.setdefault(kl, []).append(v)
 
-    conf_priv = (iface.get("privatekey") or [""])[0].strip()
+    conf_priv_raw = (iface.get("privatekey") or [""])[0].strip()
+    placeholder_keys = {
+        "",
+        "__PRIVATE_KEY__",
+        "<PRIVATE_KEY>",
+        "<YOUR_PRIVATE_KEY>",
+        "YOUR_PRIVATE_KEY",
+        "REPLACE_ME",
+    }
+    conf_priv = "" if conf_priv_raw.upper() in placeholder_keys else conf_priv_raw
     file_priv = key_path.read_text(encoding="utf-8").strip() if key_path.is_file() else ""
 
     if conf_priv and file_priv and conf_priv != file_priv:
