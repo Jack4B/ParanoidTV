@@ -116,4 +116,49 @@ class SecureStorageVaultRecoveryTest {
             ),
         )
     }
+
+    @Test
+    fun fallbackUserChangeWinsOnVaultRecoveryAndVaultWinsWhenUnchanged() {
+        val encryptedVault = InMemorySharedPreferences().apply {
+            edit()
+                .putBoolean("started_by_user", true)
+                .putBoolean("kill_switch_enabled", true)
+                .putBoolean("auto_connect_on_boot", true)
+                .commit()
+        }
+        val plainFlags = InMemorySharedPreferences()
+
+        // 1. Normalny start — kill switch włączony, zsynchronizowany do zwykłych flag
+        SecureStorage.initForTest(encryptedVault, plainFlags, usingFallback = false)
+        assertTrue(SecureStorage.current.killSwitchEnabled)
+        assertTrue(plainFlags.getBoolean("kill_switch_enabled", false))
+
+        // 2. Awaria Keystore -> tryb awaryjny RAM
+        SecureStorage.initForTest(InMemorySharedPreferences(), plainFlags, usingFallback = true)
+        assertTrue(SecureStorage.isVaultInFallbackMode)
+        assertTrue(SecureStorage.current.killSwitchEnabled)
+
+        // 3. Użytkownik wyłącza Kill Switch w trybie awaryjnym
+        SecureStorage.setKillSwitch(false)
+        SecureStorage.flushDiskWritesForTest()
+        assertFalse(SecureStorage.current.killSwitchEnabled)
+        assertFalse(plainFlags.getBoolean("kill_switch_enabled", true))
+
+        // 4. Odzyskanie zaszyfrowanego magazynu — zmiana użytkownika musi wygrać i trafić do magazynu
+        SecureStorage.recoverVaultForTest(encryptedVault)
+        assertFalse(SecureStorage.isVaultInFallbackMode)
+        assertFalse(SecureStorage.current.killSwitchEnabled)
+        assertFalse(encryptedVault.getBoolean("kill_switch_enabled", true))
+        assertFalse(plainFlags.getBoolean("kill_switch_enabled", true))
+        // Pozostałe niezmienione flagi pozostają zgodne z magazynem
+        assertTrue(SecureStorage.current.autoConnectOnBoot)
+        assertTrue(plainFlags.getBoolean("auto_connect_on_boot", false))
+        assertTrue(SecureStorage.startedByUser)
+
+        // 5. Bez zmian w trybie awaryjnym źródłem prawdy jest magazyn (nawet jeśli zwykłe flagi się rozjechały)
+        plainFlags.edit().putBoolean("auto_connect_on_boot", false).commit()
+        SecureStorage.initForTest(encryptedVault, plainFlags, usingFallback = false)
+        assertTrue(SecureStorage.current.autoConnectOnBoot)
+        assertTrue(plainFlags.getBoolean("auto_connect_on_boot", false))
+    }
 }

@@ -95,6 +95,7 @@ object SecureStorage {
     val isVaultInFallbackMode: Boolean get() = usingFallbackPrefs
 
     private val stateLock = Any()
+    private val fallbackDirtyFlags = mutableSetOf<String>()
 
     private val _state = MutableStateFlow(ParanoidSettingsState())
     val state: StateFlow<ParanoidSettingsState> = _state.asStateFlow()
@@ -149,44 +150,66 @@ object SecureStorage {
     /**
      * Synchronizuje niepoufne flagi ochrony (`startedByUser`, `killSwitchEnabled`, `autoConnectOnBoot`)
      * pomiędzy zaszyfrowanym magazynem a zwykłym [SharedPreferences]:
-     * - Gdy Keystore działa (`!usingFallback`), migruje obecne wartości do zwykłych preferencji.
-     * - Gdy magazyn jest w trybie awaryjnym RAM (`usingFallback`), odtwarza flagi ze zwykłych preferencji,
-     *   aby Kill Switch i wznowienie po restarcie/boocie mogły założyć blokujący TUN.
+     * - Gdy magazyn jest w trybie awaryjnym RAM (`usingFallback == true`), odtwarza flagi ze zwykłych preferencji.
+     * - Gdy Keystore działa (`usingFallback == false`):
+     *   - dla flag zmienionych przez użytkownika w trybie awaryjnym (`dirtyFallbackFlags`) wygrywają zwykłe flagi
+     *     i trafiają do zaszyfrowanego magazynu;
+     *   - dla pozostałych flag źródłem prawdy jest zaszyfrowany magazyn, a zwykłe flagi są z nim zawsze synchronizowane.
      */
     internal fun syncProtectionFlags(
         vaultPrefs: SharedPreferences,
         plainFlags: SharedPreferences,
         usingFallback: Boolean,
+        dirtyFallbackFlags: MutableSet<String> = fallbackDirtyFlags,
     ) {
-        if (!usingFallback) {
-            val edit = plainFlags.edit()
-            var changed = false
-            if (!plainFlags.contains(KEY_STARTED_BY_USER) && vaultPrefs.contains(KEY_STARTED_BY_USER)) {
-                edit.putBoolean(KEY_STARTED_BY_USER, vaultPrefs.getBoolean(KEY_STARTED_BY_USER, false))
-                changed = true
-            }
-            if (!plainFlags.contains(KEY_KILL_SWITCH)) {
-                edit.putBoolean(KEY_KILL_SWITCH, vaultPrefs.getBoolean(KEY_KILL_SWITCH, true))
-                changed = true
-            }
-            if (!plainFlags.contains(KEY_AUTO_CONNECT)) {
-                edit.putBoolean(KEY_AUTO_CONNECT, vaultPrefs.getBoolean(KEY_AUTO_CONNECT, false))
-                changed = true
-            }
-            if (changed) edit.apply()
-        } else {
+        val flagSpecs = listOf(
+            KEY_STARTED_BY_USER to false,
+            KEY_KILL_SWITCH to true,
+            KEY_AUTO_CONNECT to false,
+        )
+        if (usingFallback) {
             val edit = vaultPrefs.edit()
-            if (plainFlags.contains(KEY_STARTED_BY_USER)) {
-                edit.putBoolean(KEY_STARTED_BY_USER, plainFlags.getBoolean(KEY_STARTED_BY_USER, false))
+            var changed = false
+            for ((key, def) in flagSpecs) {
+                if (plainFlags.contains(key)) {
+                    edit.putBoolean(key, plainFlags.getBoolean(key, def))
+                    changed = true
+                }
             }
-            if (plainFlags.contains(KEY_KILL_SWITCH)) {
-                edit.putBoolean(KEY_KILL_SWITCH, plainFlags.getBoolean(KEY_KILL_SWITCH, true))
+            if (changed) edit.commit()
+        } else {
+            val vaultEdit = vaultPrefs.edit()
+            val plainEdit = plainFlags.edit()
+            var vaultChanged = false
+            var plainChanged = false
+            for ((key, def) in flagSpecs) {
+                if (key in dirtyFallbackFlags && plainFlags.contains(key)) {
+                    val userValue = plainFlags.getBoolean(key, def)
+                    vaultEdit.putBoolean(key, userValue)
+                    vaultChanged = true
+                } else {
+                    val vaultValue = vaultPrefs.getBoolean(key, def)
+                    if (!plainFlags.contains(key) || plainFlags.getBoolean(key, def) != vaultValue) {
+                        plainEdit.putBoolean(key, vaultValue)
+                        plainChanged = true
+                    }
+                }
             }
-            if (plainFlags.contains(KEY_AUTO_CONNECT)) {
-                edit.putBoolean(KEY_AUTO_CONNECT, plainFlags.getBoolean(KEY_AUTO_CONNECT, false))
-            }
-            edit.apply()
+            if (vaultChanged) vaultEdit.commit()
+            if (plainChanged) plainEdit.commit()
+            dirtyFallbackFlags.clear()
         }
+    }
+
+    private fun attachRecoveredVaultLocked(reopenedVault: SharedPreferences, plainFlags: SharedPreferences) {
+        prefs = reopenedVault
+        usingFallbackPrefs = false
+        _vaultError.value = null
+        syncProtectionFlags(reopenedVault, plainFlags, usingFallback = false)
+        if (!reopenedVault.contains(KEY_WG_BRIDGE_PORT)) {
+            runCatching { reopenedVault.edit().putInt(KEY_WG_BRIDGE_PORT, Random.nextInt(24000, 56000)).apply() }
+        }
+        _state.value = readState(reopenedVault)
     }
 
     fun init(context: Context) {
@@ -216,8 +239,10 @@ object SecureStorage {
         testPrefs: SharedPreferences,
         testFlagsPrefs: SharedPreferences? = null,
         usingFallback: Boolean = false,
+        clearDirtyFlags: Boolean = true,
     ) {
         synchronized(stateLock) {
+            if (clearDirtyFlags) fallbackDirtyFlags.clear()
             prefs = testPrefs
             flagsPrefs = testFlagsPrefs
             usingFallbackPrefs = usingFallback
@@ -226,6 +251,13 @@ object SecureStorage {
                 syncProtectionFlags(testPrefs, testFlagsPrefs, usingFallback)
             }
             _state.value = readState(testPrefs)
+        }
+    }
+
+    internal fun recoverVaultForTest(reopenedVault: SharedPreferences) {
+        synchronized(stateLock) {
+            val plain = flagsPrefs ?: error("flagsPrefs not initialized")
+            attachRecoveredVaultLocked(reopenedVault, plain)
         }
     }
 
@@ -244,20 +276,13 @@ object SecureStorage {
         }
         val outcome = openPrefsWithRetries(openAttempt = { createEncryptedPrefs(appCtx) })
         if (!outcome.usingFallback) {
-            prefs = outcome.prefs
-            usingFallbackPrefs = false
-            _vaultError.value = null
-            syncProtectionFlags(outcome.prefs, plainFlags, usingFallback = false)
-            if (!outcome.prefs.contains(KEY_WG_BRIDGE_PORT)) {
-                runCatching { outcome.prefs.edit().putInt(KEY_WG_BRIDGE_PORT, Random.nextInt(24000, 56000)).apply() }
-            }
-            _state.value = readState(outcome.prefs)
+            attachRecoveredVaultLocked(outcome.prefs, plainFlags)
             MemoryLogStore.info("Odzyskano dostęp do zaszyfrowanego magazynu Android Keystore.")
             true
         } else {
             usingFallbackPrefs = true
             _vaultError.value = outcome.error
-            true.not()
+            false
         }
     }
 
@@ -647,9 +672,12 @@ object SecureStorage {
     }
 
     fun setKillSwitch(enabled: Boolean) {
-        commit(updateState = { it.copy(killSwitchEnabled = enabled) }) { _, next ->
+        commit(updateState = { prev ->
+            if (usingFallbackPrefs) fallbackDirtyFlags.add(KEY_KILL_SWITCH)
+            flagsPrefs?.edit()?.putBoolean(KEY_KILL_SWITCH, enabled)?.apply()
+            prev.copy(killSwitchEnabled = enabled)
+        }) { _, next ->
             putBoolean(KEY_KILL_SWITCH, next.killSwitchEnabled)
-            flagsPrefs?.edit()?.putBoolean(KEY_KILL_SWITCH, next.killSwitchEnabled)?.apply()
         }
     }
 
@@ -685,9 +713,12 @@ object SecureStorage {
     }
 
     fun setAutoConnectOnBoot(enabled: Boolean) {
-        commit(updateState = { it.copy(autoConnectOnBoot = enabled) }) { _, next ->
+        commit(updateState = { prev ->
+            if (usingFallbackPrefs) fallbackDirtyFlags.add(KEY_AUTO_CONNECT)
+            flagsPrefs?.edit()?.putBoolean(KEY_AUTO_CONNECT, enabled)?.apply()
+            prev.copy(autoConnectOnBoot = enabled)
+        }) { _, next ->
             putBoolean(KEY_AUTO_CONNECT, next.autoConnectOnBoot)
-            flagsPrefs?.edit()?.putBoolean(KEY_AUTO_CONNECT, next.autoConnectOnBoot)?.apply()
         }
     }
 
@@ -730,6 +761,7 @@ object SecureStorage {
         }
         set(value) {
             synchronized(stateLock) {
+                if (usingFallbackPrefs) fallbackDirtyFlags.add(KEY_STARTED_BY_USER)
                 requirePrefs().edit().putBoolean(KEY_STARTED_BY_USER, value).apply()
                 flagsPrefs?.edit()?.putBoolean(KEY_STARTED_BY_USER, value)?.apply()
             }
