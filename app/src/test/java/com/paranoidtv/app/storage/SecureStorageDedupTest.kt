@@ -142,4 +142,68 @@ class SecureStorageDedupTest {
         val validated = AutoConfigBundle.validateBundle(brokenBundle, bundleSource = "url:http://example.invalid/x.pconf")
         assertTrue(validated.isFailure)
     }
+
+    @Test
+    fun fileOrClipboardBundleUsesBundleIdAndNeverDeletesOthersWhenBundleIdMissing() {
+        val existingNodeA = WireGuardProfile(
+            id = "a1",
+            name = "Polska",
+            country = "Polska",
+            privateKey = "",
+            addresses = listOf("172.19.0.1/30"),
+            publicKey = "",
+            endpointHost = "203.0.113.10",
+            endpointPort = 443,
+            vpsExitUri = vpsPlUri,
+            bundleSource = "id:fixed-bundle-1",
+        )
+        val initial = ParanoidSettingsState(profiles = listOf(existingNodeA), selectedProfileId = existingNodeA.id)
+
+        // 1. Pakiet z pliku/schowka BEZ bundle_id (mimo tej samej nazwy!) -> bundleSource == null, nie usuwa existingNodeA!
+        val unnamedSourceBundle = AutoConfigBundle.DecodedBundle(
+            name = "Pakiet Domowy",
+            defaultMode = MaskingMode.CHAINING,
+            defaultDoh = null,
+            defaultMtu = null,
+            vpsUri = null,
+            profiles = emptyList(),
+            vpsNodes = listOf(AutoConfigBundle.DecodedVpsNode("Polska", "PL", "Proton VPN", vpsPlUriDifferentUuid)),
+            bundleId = null,
+        )
+        val validatedNoId = AutoConfigBundle.validateBundle(unnamedSourceBundle, bundleSource = null).getOrThrow()
+        assertEquals(null, validatedNoId.bundleSource)
+        val mergedNoId = SecureStorage.mergeBundleIntoState(
+            currentState = initial,
+            bundleSource = validatedNoId.bundleSource,
+            newProfiles = validatedNoId.profiles,
+            vpsConfig = validatedNoId.vpsConfig,
+            dohProvider = null,
+            mtu = null,
+            maskingMode = validatedNoId.maskingMode,
+            accessStatusUrl = null,
+            updateAccessStatusUrl = false,
+        )
+        assertEquals(2, mergedNoId.profiles.size)
+        assertTrue(mergedNoId.profiles.any { it.vpsExitUri == vpsPlUri })
+        assertTrue(mergedNoId.profiles.any { it.vpsExitUri == vpsPlUriDifferentUuid })
+
+        // 2. Pakiet z pliku/schowka ZE stałym bundle_id="fixed-bundle-1" -> podmienia tylko profile z tego bundle_id!
+        val withIdBundle = unnamedSourceBundle.copy(bundleId = "fixed-bundle-1")
+        val validatedWithId = AutoConfigBundle.validateBundle(withIdBundle, bundleSource = null).getOrThrow()
+        assertEquals("id:fixed-bundle-1", validatedWithId.bundleSource)
+        val mergedWithId = SecureStorage.mergeBundleIntoState(
+            currentState = initial,
+            bundleSource = validatedWithId.bundleSource,
+            newProfiles = validatedWithId.profiles,
+            vpsConfig = validatedWithId.vpsConfig,
+            dohProvider = null,
+            mtu = null,
+            maskingMode = validatedWithId.maskingMode,
+            accessStatusUrl = null,
+            updateAccessStatusUrl = false,
+        )
+        assertEquals(1, mergedWithId.profiles.size)
+        assertEquals(vpsPlUriDifferentUuid, mergedWithId.profiles[0].vpsExitUri)
+        assertEquals("id:fixed-bundle-1", mergedWithId.profiles[0].bundleSource)
+    }
 }

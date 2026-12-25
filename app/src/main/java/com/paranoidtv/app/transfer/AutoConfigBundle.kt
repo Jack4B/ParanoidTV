@@ -116,6 +116,7 @@ object AutoConfigBundle {
         val vpsUri: String?,
         val profiles: List<Pair<String?, String>>, // (optional name, raw .conf)
         val vpsNodes: List<DecodedVpsNode> = emptyList(),
+        val bundleId: String? = null,
     )
 
     fun looksLikeAutoConfigLink(text: String): Boolean {
@@ -240,6 +241,7 @@ object AutoConfigBundle {
         }
 
         val name = plainJson.optString("name").ifBlank { "Pakiet Auto-Config" }
+        val bundleId = plainJson.optString("bundle_id").trim().takeIf { it.isNotEmpty() }
         val mode = plainJson.optString("default_mode").takeIf { it.isNotBlank() }?.let { MaskingMode.fromId(it) }
         val doh = plainJson.optString("default_doh").takeIf { it.isNotBlank() }?.let { DohProvider.fromId(it) }
         val mtu = plainJson.optInt("default_mtu", 0).takeIf { it in 1200..1500 }
@@ -291,12 +293,13 @@ object AutoConfigBundle {
                 vpsUri = vpsUri,
                 profiles = profilesList,
                 vpsNodes = vpsNodesList,
+                bundleId = bundleId,
             ),
         )
     }
 
     internal data class ValidatedBundle(
-        val bundleSource: String,
+        val bundleSource: String?,
         val profiles: List<WireGuardProfile>,
         val vpsConfig: com.paranoidtv.app.model.VpsConfig?,
         val dohProvider: DohProvider?,
@@ -308,13 +311,18 @@ object AutoConfigBundle {
     /**
      * Waliduje i parsuje cały pakiet (wszystkie węzły VPS, wszystkie profile .conf oraz vps_uri)
      * przed jakąkolwiek modyfikacją [SecureStorage]. Błąd w jednym elemencie przerywa cały import.
+     *
+     * Źródło pakietu (`bundleSource`):
+     * 1. Stałe `bundle_id` z zaszyfrowanej zawartości pakietu (`id:<bundle_id>`),
+     * 2. Ewentualny jawny identyfikator źródła URL (`url:...`),
+     * 3. `null`, gdy brak `bundle_id` i brak URL — nigdy nie opiera się na samej nazwie pakietu!
      */
     internal fun validateBundle(
         bundle: DecodedBundle,
         bundleSource: String? = null,
     ): Result<ValidatedBundle> {
-        val resolvedSource = bundleSource?.trim()?.takeIf { it.isNotEmpty() }
-            ?: "bundle:${bundle.name.trim().lowercase()}"
+        val resolvedSource: String? = bundle.bundleId?.trim()?.takeIf { it.isNotEmpty() }?.let { "id:$it" }
+            ?: bundleSource?.trim()?.takeIf { it.isNotEmpty() }
 
         val parsedProfiles = mutableListOf<WireGuardProfile>()
         var defaultVpsFromNodes: com.paranoidtv.app.model.VpsConfig? = null

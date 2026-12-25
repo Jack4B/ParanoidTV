@@ -435,7 +435,7 @@ object SecureStorage {
 
     internal fun mergeBundleIntoState(
         currentState: ParanoidSettingsState,
-        bundleSource: String,
+        bundleSource: String?,
         newProfiles: List<WireGuardProfile>,
         vpsConfig: VpsConfig?,
         dohProvider: DohProvider?,
@@ -444,25 +444,45 @@ object SecureStorage {
         accessStatusUrl: String?,
         updateAccessStatusUrl: Boolean,
     ): ParanoidSettingsState {
-        val normalizedSource = bundleSource.trim()
+        val normalizedSource = bundleSource?.trim()?.takeIf { it.isNotEmpty() }
         val taggedIncoming = deduplicateProfiles(
             newProfiles.map { it.copy(bundleSource = normalizedSource) },
         )
 
-        // Zachowaj profile z innych źródeł (ręczne i inne pakiety);
-        // profile z tego samego bundleSource podmieniamy w całości.
-        val keptExternal = currentState.profiles.filter { existing ->
-            existing.bundleSource != normalizedSource &&
-                taggedIncoming.none { incoming -> isSameServerProfile(existing, incoming) }
+        val mergedProfiles: List<WireGuardProfile>
+        val resolvedIncoming: List<WireGuardProfile>
+        if (normalizedSource != null) {
+            // Zachowaj profile z innych źródeł (ręczne i inne pakiety);
+            // profile z tego samego bundleSource podmieniamy w całości.
+            val keptExternal = currentState.profiles.filter { existing ->
+                existing.bundleSource != normalizedSource &&
+                    taggedIncoming.none { incoming -> isSameServerProfile(existing, incoming) }
+            }
+            resolvedIncoming = taggedIncoming.map { incoming ->
+                val match = currentState.profiles.firstOrNull { isSameServerProfile(it, incoming) }
+                if (match != null) incoming.copy(id = match.id) else incoming
+            }
+            mergedProfiles = keptExternal + resolvedIncoming
+        } else {
+            // Brak bundle_id i źródła URL: NIE usuwamy żadnych istniejących profili,
+            // aktualizujemy wyłącznie profile identyczne w miejscu i dopisujemy nowe.
+            val mutable = currentState.profiles.toMutableList()
+            val addedOrUpdated = mutableListOf<WireGuardProfile>()
+            for (incoming in taggedIncoming) {
+                val idx = mutable.indexOfFirst { isSameServerProfile(it, incoming) }
+                if (idx >= 0) {
+                    val existing = mutable[idx]
+                    val updated = incoming.copy(id = existing.id, bundleSource = existing.bundleSource)
+                    mutable[idx] = updated
+                    addedOrUpdated.add(updated)
+                } else {
+                    mutable.add(incoming)
+                    addedOrUpdated.add(incoming)
+                }
+            }
+            resolvedIncoming = addedOrUpdated
+            mergedProfiles = mutable
         }
-
-        // Zachowaj stabilne ID, jeśli nowy profil odpowiada istniejącemu z tego samego źródła lub sprzed migracji.
-        val resolvedIncoming = taggedIncoming.map { incoming ->
-            val match = currentState.profiles.firstOrNull { isSameServerProfile(it, incoming) }
-            if (match != null) incoming.copy(id = match.id) else incoming
-        }
-
-        val mergedProfiles = keptExternal + resolvedIncoming
         val nextSelected = resolvedIncoming.firstOrNull()?.id
             ?: currentState.selectedProfileId?.takeIf { id -> mergedProfiles.any { it.id == id } }
             ?: mergedProfiles.firstOrNull()?.id
@@ -497,7 +517,7 @@ object SecureStorage {
      * podmieniając wyłącznie profile pochodzące z tego samego [bundleSource].
      */
     fun applyAutoConfigBundle(
-        bundleSource: String,
+        bundleSource: String?,
         newProfiles: List<WireGuardProfile>,
         vpsConfig: VpsConfig?,
         dohProvider: DohProvider?,

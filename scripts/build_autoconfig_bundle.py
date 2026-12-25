@@ -129,6 +129,11 @@ def main(argv: list[str] | None = None) -> int:
         help=f"Długość losowanego kodu Crockford Base32 (min. {MIN_CODE_LENGTH})",
     )
     parser.add_argument("--name", default="Pakiet Startowy", help="Nazwa pakietu wyświetlana po imporcie")
+    parser.add_argument(
+        "--bundle-id",
+        default="",
+        help="Stały identyfikator pakietu (do podania przy odświeżaniu; domyślnie losowany 32-znakowy hex)",
+    )
     parser.add_argument("--vps", default="", help="Link vless://... (opcjonalnie)")
     parser.add_argument(
         "--vps-nodes-file",
@@ -200,8 +205,11 @@ def main(argv: list[str] | None = None) -> int:
         print("[BŁĄD] --mtu musi być z zakresu 1200..1500.", file=sys.stderr)
         return 1
 
+    bundle_id = args.bundle_id.strip() or secrets.token_hex(16)
+
     payload = {
         "paranoid_bundle": 1,
+        "bundle_id": bundle_id,
         "name": args.name,
         "default_mode": args.mode,
         "default_doh": args.doh,
@@ -225,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(json.dumps({
         "version": ENVELOPE_VERSION,
+        "bundle_id": bundle_id,
         "file": str(out_file.resolve()),
         "slot": filename,
         "code": code,

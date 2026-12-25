@@ -112,14 +112,17 @@ class AutoConfigV2VectorTest(unittest.TestCase):
             self.assertEqual(len(plain["vps_nodes"]), 3)
             self.assertEqual(plain["vps_nodes"][0]["country_code"], "PL")
             self.assertEqual(plain["vps_nodes"][2]["country_code"], "BE")
-            # Bez jawnego --mtu pole default_mtu nie powinno być wpisywane
+            # Bez jawnego --mtu pole default_mtu nie powinno być wpisywane, a bundle_id jest losowane
             self.assertNotIn("default_mtu", plain)
+            self.assertEqual(summary["bundle_id"], plain["bundle_id"])
+            self.assertGreaterEqual(len(plain["bundle_id"]), 16)
 
-            # Z jawnym --mtu 1360 pole default_mtu jest zapisane
+            # Z jawnym --mtu 1360 i stałym --bundle-id przy odświeżaniu
             buf2 = io.StringIO()
             with redirect_stdout(buf2):
                 rc2 = gen.main([
                     "--name", "TestMtu",
+                    "--bundle-id", summary["bundle_id"],
                     "--mode", "chaining",
                     "--mtu", "1360",
                     "--vps-nodes-file", str(nodes_file),
@@ -127,6 +130,7 @@ class AutoConfigV2VectorTest(unittest.TestCase):
                 ])
             self.assertEqual(rc2, 0)
             summary2 = json.loads(buf2.getvalue())
+            self.assertEqual(summary2["bundle_id"], summary["bundle_id"])
             env2 = json.loads(Path(summary2["file"]).read_text(encoding="utf-8"))
             key2 = hashlib.pbkdf2_hmac(
                 "sha256",
@@ -137,6 +141,7 @@ class AutoConfigV2VectorTest(unittest.TestCase):
             )
             plain2 = json.loads(AESGCM(key2).decrypt(base64.b64decode(env2["iv"]), base64.b64decode(env2["ct"]), None))
             self.assertEqual(plain2.get("default_mtu"), 1360)
+            self.assertEqual(plain2.get("bundle_id"), summary["bundle_id"])
 
     def test_embedded_autoconfig_server_serves_slot_and_status_and_blocks_traversal(self):
         import re
