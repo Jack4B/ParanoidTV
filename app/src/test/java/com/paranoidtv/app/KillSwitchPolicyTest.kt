@@ -136,6 +136,21 @@ class KillSwitchPolicyTest {
     fun staleStopCommandDoesNotKillServiceWhenNewerStartArrived() {
         assertTrue(KillSwitchPolicy.shouldStopServiceAfterStop(stopSeq = 5L, latestCommandSeq = 5L))
         assertFalse(KillSwitchPolicy.shouldStopServiceAfterStop(stopSeq = 5L, latestCommandSeq = 6L))
+
+        val coord = KillSwitchPolicy.ServiceLifecycleCoordinator()
+        coord.onStartRequested(startId = 1)
+        val stopSeq = coord.onStopRequested(startId = 2)
+        // ACTION_PING (startId=3) i ACTION_RELOAD (startId=4) po ACTION_STOP NIE blokują zatrzymania
+        // i dostarczają najnowsze startId=4 do stopSelf(4), aby usługa oraz powiadomienie zniknęły!
+        assertTrue(coord.onAuxiliaryCommand(startId = 3))
+        assertTrue(coord.onAuxiliaryCommand(startId = 4))
+        val decisionAfterAux = coord.stopDecision(stopSeq)
+        assertTrue(decisionAfterAux.shouldStop)
+        assertEquals(4, decisionAfterAux.stopStartId)
+
+        // Natomiast nowszy ACTION_START (startId=5) blokuje zatrzymanie ze starego stopSeq
+        coord.onStartRequested(startId = 5)
+        assertFalse(coord.stopDecision(stopSeq).shouldStop)
     }
 
     @Test

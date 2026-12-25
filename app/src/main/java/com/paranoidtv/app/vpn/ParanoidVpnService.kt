@@ -39,7 +39,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.InetAddress
-import java.util.concurrent.atomic.AtomicLong
 
 class ParanoidVpnService :
     VpnService(),
@@ -64,19 +63,14 @@ class ParanoidVpnService :
     @Volatile
     private var stopping = false
 
-    @Volatile
-    private var latestStartId: Int = -1
-
-    private val commandSeq = AtomicLong(0L)
+    private val lifecycleCoordinator = KillSwitchPolicy.ServiceLifecycleCoordinator()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        latestStartId = startId
-        val seq = commandSeq.incrementAndGet()
-
         // System restart after memory kill (e.g. Xiaomi HyperOS PowerKeeper)
         if (intent == null) {
             val pendingQrRestore = QrPauseStore.consumePendingRestoreAction(this)
             if (pendingQrRestore == KillSwitchPolicy.QrRestoreAction.RESTORE_KILL_SWITCH_BLACKHOLE) {
+                val seq = lifecycleCoordinator.onStartRequested(startId)
                 MemoryLogStore.warn("Przywracanie blokady Kill Switch po ubiciu procesu w trakcie pauzy QR…")
                 promoteToForeground(getString(R.string.status_kill_switch_blocked))
                 serviceScope.launch {
@@ -86,13 +80,13 @@ class ParanoidVpnService :
                             reason = "Przywrócono blokadę Kill Switch po przerwanej sesji QR.",
                             allowKillSwitchBlackhole = true,
                             cmdSeq = seq,
-                            startId = startId,
                         )
                     }
                 }
                 return START_STICKY
             }
             if (pendingQrRestore == KillSwitchPolicy.QrRestoreAction.RESTART_TUNNEL || SecureStorage.startedByUser) {
+                val seq = lifecycleCoordinator.onStartRequested(startId)
                 MemoryLogStore.info("Wznawianie ochrony VPN po restarcie procesu przez system…")
                 promoteToForeground(getString(R.string.status_connecting))
                 serviceScope.launch {
@@ -113,44 +107,44 @@ class ParanoidVpnService :
                                     reason = "Magazyn Keystore niedostępny po restarcie — aktywna blokada Kill Switch.",
                                     allowKillSwitchBlackhole = true,
                                     cmdSeq = seq,
-                                    startId = startId,
                                 )
                             }
                         }
                         KillSwitchPolicy.RecoveryStartDecision.START_TUNNEL -> {
-                            startTunnel(cmdSeq = seq, startId = startId)
+                            startTunnel(cmdSeq = seq)
                         }
                         KillSwitchPolicy.RecoveryStartDecision.STOP_SERVICE -> {
-                            if (KillSwitchPolicy.shouldStopServiceAfterStop(seq, commandSeq.get())) {
-                                ServiceCompat.stopForeground(this@ParanoidVpnService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                                stopSelf(startId)
-                            }
+                            stopServiceIfCurrent(seq)
                         }
                     }
                 }
                 return START_STICKY
             }
-            stopSelf(startId)
+            val stopSeq = lifecycleCoordinator.onStopRequested(startId)
+            stopServiceIfCurrent(stopSeq)
             return START_NOT_STICKY
         }
 
         return when (intent.action) {
             ACTION_STOP, ACTION_RELEASE_KILL_SWITCH -> {
+                val seq = lifecycleCoordinator.onStopRequested(startId)
                 QrPauseStore.savePendingRestore(this, null)
                 serviceScope.launch {
-                    stopTunnel(userInitiated = true, systemRevoked = false, stopSeq = seq, startId = startId)
+                    stopTunnel(userInitiated = true, systemRevoked = false, stopSeq = seq)
                 }
                 START_NOT_STICKY
             }
 
             ACTION_PAUSE_TEMPORARY -> {
+                val seq = lifecycleCoordinator.onStopRequested(startId)
                 serviceScope.launch {
-                    stopTunnel(userInitiated = false, systemRevoked = false, stopSeq = seq, startId = startId)
+                    stopTunnel(userInitiated = false, systemRevoked = false, stopSeq = seq)
                 }
                 START_NOT_STICKY
             }
 
             ACTION_ENGAGE_KILL_SWITCH -> {
+                val seq = lifecycleCoordinator.onStartRequested(startId)
                 QrPauseStore.savePendingRestore(this, null)
                 promoteToForeground(getString(R.string.status_kill_switch_blocked))
                 serviceScope.launch {
@@ -160,7 +154,6 @@ class ParanoidVpnService :
                             reason = "Przywrócono blokadę Kill Switch.",
                             allowKillSwitchBlackhole = true,
                             cmdSeq = seq,
-                            startId = startId,
                         )
                     }
                 }
@@ -168,19 +161,39 @@ class ParanoidVpnService :
             }
 
             ACTION_RELOAD -> {
-                serviceScope.launch { reloadTunnel(cmdSeq = seq, startId = startId) }
-                START_STICKY
+                // Komenda pomocnicza: NIE zwiększa lifecycleSeq (nie może zablokować wcześniejszego ACTION_STOP)
+                if (lifecycleCoordinator.onAuxiliaryCommand(startId)) {
+                    if (TunnelStateHolder.current.status == TunnelStatus.STOPPED) {
+                        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                        stopSelf(startId)
+                    }
+                    START_NOT_STICKY
+                } else {
+                    val seq = lifecycleCoordinator.currentSeq()
+                    serviceScope.launch { reloadTunnel(cmdSeq = seq) }
+                    START_STICKY
+                }
             }
 
             ACTION_PING -> {
-                serviceScope.launch { triggerUrlTest() }
-                START_STICKY
+                // Komenda pomocnicza: NIE zwiększa lifecycleSeq (nie może zablokować wcześniejszego ACTION_STOP)
+                if (lifecycleCoordinator.onAuxiliaryCommand(startId)) {
+                    if (TunnelStateHolder.current.status == TunnelStatus.STOPPED) {
+                        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                        stopSelf(startId)
+                    }
+                    START_NOT_STICKY
+                } else {
+                    serviceScope.launch { triggerUrlTest() }
+                    START_STICKY
+                }
             }
 
             else -> {
+                val seq = lifecycleCoordinator.onStartRequested(startId)
                 QrPauseStore.savePendingRestore(this, null)
                 promoteToForeground(getString(R.string.status_connecting))
-                serviceScope.launch { startTunnel(cmdSeq = seq, startId = startId) }
+                serviceScope.launch { startTunnel(cmdSeq = seq) }
                 START_STICKY
             }
         }
@@ -189,9 +202,8 @@ class ParanoidVpnService :
     override fun onRevoke() {
         MemoryLogStore.warn("System odebrał uprawnienie VPN")
         QrPauseStore.savePendingRestore(this, null)
-        val seq = commandSeq.incrementAndGet()
-        val id = latestStartId
-        serviceScope.launch { stopTunnel(userInitiated = false, systemRevoked = true, stopSeq = seq, startId = id) }
+        val seq = lifecycleCoordinator.onStopRequested()
+        serviceScope.launch { stopTunnel(userInitiated = false, systemRevoked = true, stopSeq = seq) }
     }
 
     override fun onDestroy() {
@@ -317,7 +329,7 @@ class ParanoidVpnService :
         return established.fd
     }
 
-    private suspend fun startTunnel(cmdSeq: Long = commandSeq.get(), startId: Int = latestStartId) = lifecycleMutex.withLock {
+    private suspend fun startTunnel(cmdSeq: Long = lifecycleCoordinator.currentSeq()) = lifecycleMutex.withLock {
         stopping = false
         SecureStorage.startedByUser = true
 
@@ -333,14 +345,12 @@ class ParanoidVpnService :
                     reason = "Magazyn Keystore niedostępny — aktywna blokada Kill Switch.",
                     allowKillSwitchBlackhole = true,
                     cmdSeq = cmdSeq,
-                    startId = startId,
                 )
             } else {
                 failStart(
                     reason = "Magazyn Keystore niedostępny — brak zapisanych profili.",
                     allowKillSwitchBlackhole = false,
                     cmdSeq = cmdSeq,
-                    startId = startId,
                 )
             }
             return@withLock
@@ -358,7 +368,7 @@ class ParanoidVpnService :
         }
 
         if (!ParanoidApplication.awaitLibboxReady(30_000L)) {
-            failStart("Przekroczono czas inicjalizacji rdzenia libbox.", settings.killSwitchEnabled, cmdSeq, startId)
+            failStart("Przekroczono czas inicjalizacji rdzenia libbox.", settings.killSwitchEnabled, cmdSeq)
             return@withLock
         }
 
@@ -377,7 +387,7 @@ class ParanoidVpnService :
                 bundleDefaultMtu = settings.bundleDefaultMtu,
             ),
         ).getOrElse { err ->
-            failStart(err.message ?: "Błąd generowania konfiguracji.", settings.killSwitchEnabled, cmdSeq, startId)
+            failStart(err.message ?: "Błąd generowania konfiguracji.", settings.killSwitchEnabled, cmdSeq)
             return@withLock
         }
 
@@ -391,7 +401,6 @@ class ParanoidVpnService :
                 "Brak pliku app/libs/libbox.aar w tej kompilacji. Umieść natywny libbox.aar w app/libs/ i przebuduj APK.",
                 allowKillSwitchBlackhole = false,
                 cmdSeq = cmdSeq,
-                startId = startId,
             )
             return@withLock
         }
@@ -443,11 +452,11 @@ class ParanoidVpnService :
         } catch (t: Throwable) {
             MemoryLogStore.error("Start tunelu nie powiódł się: ${t.message ?: t.javaClass.simpleName}")
             closeCoreLocked()
-            failStart(t.message ?: t.javaClass.simpleName, settings.killSwitchEnabled, cmdSeq, startId)
+            failStart(t.message ?: t.javaClass.simpleName, settings.killSwitchEnabled, cmdSeq)
         }
     }
 
-    private suspend fun reloadTunnel(cmdSeq: Long = commandSeq.get(), startId: Int = latestStartId) = lifecycleMutex.withLock {
+    private suspend fun reloadTunnel(cmdSeq: Long = lifecycleCoordinator.currentSeq()) = lifecycleMutex.withLock {
         if (TunnelStateHolder.current.status != TunnelStatus.STARTED) return@withLock
         MemoryLogStore.info("Przeładowuję tunel po zmianie ustawień…")
         val settings = SecureStorage.current
@@ -499,15 +508,25 @@ class ParanoidVpnService :
             startPingMonitor()
         } catch (t: Throwable) {
             MemoryLogStore.error("Błąd przeładowania: ${t.message}")
-            failStart(t.message ?: "Błąd przeładowania konfiguracji", settings.killSwitchEnabled, cmdSeq, startId)
+            failStart(t.message ?: "Błąd przeładowania konfiguracji", settings.killSwitchEnabled, cmdSeq)
+        }
+    }
+
+    private fun stopServiceIfCurrent(cmdSeq: Long) {
+        val decision = lifecycleCoordinator.stopDecision(cmdSeq)
+        if (!decision.shouldStop) return
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        if (decision.stopStartId > 0) {
+            stopSelf(decision.stopStartId)
+        } else {
+            stopSelf()
         }
     }
 
     private suspend fun stopTunnel(
         userInitiated: Boolean,
         systemRevoked: Boolean = false,
-        stopSeq: Long = commandSeq.get(),
-        startId: Int = latestStartId,
+        stopSeq: Long = lifecycleCoordinator.currentSeq(),
     ) = lifecycleMutex.withLock {
         stopping = true
         if (KillSwitchPolicy.shouldClearStartedByUser(
@@ -528,22 +547,15 @@ class ParanoidVpnService :
             )
         }
         MemoryLogStore.info("Tunel zatrzymany")
-        // Nie zabijaj usługi, jeśli w międzyczasie nadeszła nowsza komenda (ACTION_START / ACTION_ENGAGE_KILL_SWITCH).
-        if (KillSwitchPolicy.shouldStopServiceAfterStop(stopSeq, commandSeq.get())) {
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            if (startId > 0) {
-                stopSelf(startId)
-            } else {
-                stopSelf()
-            }
-        }
+        // Zatrzymuje usługę z użyciem latestStartId (uwzględnia ewentualne nowsze startId z ACTION_PING/ACTION_RELOAD),
+        // ale NIE zabija usługi, jeśli nadeszła nowsza komenda ACTION_START lub ACTION_ENGAGE_KILL_SWITCH.
+        stopServiceIfCurrent(stopSeq)
     }
 
     private fun failStart(
         reason: String,
         allowKillSwitchBlackhole: Boolean,
-        cmdSeq: Long = commandSeq.get(),
-        startId: Int = latestStartId,
+        cmdSeq: Long = lifecycleCoordinator.currentSeq(),
     ) {
         if (KillSwitchPolicy.shouldClearStartedByUser(
                 userInitiatedStop = false,
@@ -572,14 +584,7 @@ class ParanoidVpnService :
                     errorMessage = reason,
                 )
             }
-            if (KillSwitchPolicy.shouldStopServiceAfterStop(cmdSeq, commandSeq.get())) {
-                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                if (startId > 0) {
-                    stopSelf(startId)
-                } else {
-                    stopSelf()
-                }
-            }
+            stopServiceIfCurrent(cmdSeq)
         }
     }
 
@@ -741,9 +746,8 @@ class ParanoidVpnService :
     // ── CommandServerHandler ────────────────────────────────────────────────
 
     override fun serviceStop() {
-        val seq = commandSeq.incrementAndGet()
-        val id = latestStartId
-        serviceScope.launch { stopTunnel(userInitiated = false, systemRevoked = false, stopSeq = seq, startId = id) }
+        val seq = lifecycleCoordinator.onStopRequested()
+        serviceScope.launch { stopTunnel(userInitiated = false, systemRevoked = false, stopSeq = seq) }
     }
 
     override fun serviceReload() {

@@ -76,11 +76,64 @@ object KillSwitchPolicy {
 
     /**
      * Chroni przed wyścigiem w `ParanoidVpnService`: starszy `stopTunnel` / `failStart`
-     * NIE może zatrzymać usługi, jeśli w międzyczasie nadeszła nowsza komenda
+     * NIE może zatrzymać usługi, jeśli w międzyczasie nadeszła nowsza komenda cyklu życia
      * (np. `ACTION_START` lub `ACTION_ENGAGE_KILL_SWITCH`).
      */
     fun shouldStopServiceAfterStop(stopSeq: Long, latestCommandSeq: Long): Boolean =
         stopSeq == latestCommandSeq
+
+    data class StopServiceDecision(
+        val shouldStop: Boolean,
+        val stopStartId: Int,
+    )
+
+    /**
+     * Koordynator cyklu życia `ParanoidVpnService` (testowalny na JVM):
+     * - `lifecycleSeq` zwiększają WYŁĄCZNIE komendy cyklu życia (START / STOP / PAUSE / ENGAGE / RESTART / REVOKE).
+     * - Komendy pomocnicze (`ACTION_PING`, `ACTION_RELOAD`) aktualizują `latestStartId`, ale NIE zwiększają
+     *   `lifecycleSeq`, dzięki czemu nigdy nie blokują zatrzymania usługi po wcześniejszym `ACTION_STOP`.
+     * - `stopDecision(stopSeq)` zwraca aktualne `latestStartId`, aby `stopSelf(latestStartId)` faktycznie
+     *   zakończyło usługę nawet wtedy, gdy po `ACTION_STOP` przyszło nowsze `startId` z `ACTION_PING`/`ACTION_RELOAD`.
+     */
+    class ServiceLifecycleCoordinator {
+        private val lock = Any()
+        private var lifecycleSeq: Long = 0L
+        private var latestStartId: Int = -1
+        private var activeDesired: Boolean = false
+
+        fun currentSeq(): Long = synchronized(lock) { lifecycleSeq }
+        fun currentStartId(): Int = synchronized(lock) { latestStartId }
+
+        fun onStartRequested(startId: Int): Long = synchronized(lock) {
+            if (startId > 0) latestStartId = startId
+            activeDesired = true
+            ++lifecycleSeq
+        }
+
+        fun onStopRequested(startId: Int = -1): Long = synchronized(lock) {
+            if (startId > 0) latestStartId = startId
+            activeDesired = false
+            ++lifecycleSeq
+        }
+
+        /**
+         * Rejestruje komendę pomocniczą (`ACTION_PING` / `ACTION_RELOAD`).
+         * Zwraca `true`, jeśli usługa nie powinna działać (np. była zatrzymywana/zatrzymana)
+         * i wywołujący powinien od razu wywołać `stopSelf(startId)` bez uruchamiania pracy.
+         */
+        fun onAuxiliaryCommand(startId: Int): Boolean = synchronized(lock) {
+            if (startId > 0) latestStartId = startId
+            !activeDesired
+        }
+
+        fun stopDecision(stopSeq: Long): StopServiceDecision = synchronized(lock) {
+            if (shouldStopServiceAfterStop(stopSeq, lifecycleSeq)) {
+                StopServiceDecision(shouldStop = true, stopStartId = latestStartId)
+            } else {
+                StopServiceDecision(shouldStop = false, stopStartId = -1)
+            }
+        }
+    }
 
     /**
      * Maszyna stanów sesji pauzy VPN/Kill Switch dla ekranu QR (TV i Mobile):
