@@ -13,7 +13,10 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -22,13 +25,21 @@ import kotlin.concurrent.thread
  *
  * Bezpieczeństwo:
  * - Brak zewnętrznych serwerów — cały transfer odbywa się wyłącznie w lokalnym Wi-Fi/Ethernet.
- * - Losowy port efemeryczny + jednorazowy token URL (4 znaki SecureRandom).
- * - Automatyczne wyłączenie po 60 sekundach (z możliwością ręcznego przedłużenia z pilota).
+ * - Losowy port efemeryczny + jednorazowy token URL (min. 8 znaków SecureRandom).
+ * - Automatyczne zamknięcie po 60 sekundach lub po 10 błędnych próbach autoryzacji.
+ * - Limit równoczesnych połączeń chroniący przed wyczerpaniem wątków/gniazd.
  */
 class LanImportServer(
+    private val maxConcurrentConnections: Int = MAX_CONCURRENT_CONNECTIONS,
+    private val maxFailedAttempts: Int = MAX_FAILED_ATTEMPTS,
     private val onPayloadReceived: (content: String, filename: String?) -> Result<String>,
 ) {
     private val token: String = randomToken()
+    private val failedAttempts = AtomicInteger(0)
+    private val connectionSlots = Semaphore(maxConcurrentConnections.coerceAtLeast(1))
+
+    internal val currentToken: String get() = token
+    val isRunning: Boolean get() = running
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -58,6 +69,7 @@ class LanImportServer(
     fun start() {
         if (running) return
         running = true
+        failedAttempts.set(0)
         _expired.value = false
         resetDeadline()
 
@@ -73,6 +85,14 @@ class LanImportServer(
                     } catch (_: Exception) {
                         break
                     }
+                    if (!connectionSlots.tryAcquire()) {
+                        runCatching {
+                            client.soTimeout = 1_000
+                            respond(client.getOutputStream(), 503, "text/plain; charset=utf-8", "Too Many Connections")
+                        }
+                        runCatching { client.close() }
+                        continue
+                    }
                     thread(name = "paranoid-lan-conn", isDaemon = true) {
                         try {
                             handleClient(client)
@@ -80,6 +100,7 @@ class LanImportServer(
                             MemoryLogStore.warn("Błąd połączenia importu LAN: ${e.javaClass.simpleName}")
                         } finally {
                             runCatching { client.close() }
+                            connectionSlots.release()
                         }
                     }
                 }
@@ -156,8 +177,20 @@ class LanImportServer(
             }
         }
 
-        if (path != "/$token") {
+        val expectedPath = "/$token"
+        val validToken = MessageDigest.isEqual(
+            path.toByteArray(StandardCharsets.UTF_8),
+            expectedPath.toByteArray(StandardCharsets.UTF_8),
+        )
+        if (!validToken) {
+            val fails = failedAttempts.incrementAndGet()
             respond(out, 404, "text/plain; charset=utf-8", "Not Found")
+            if (fails >= maxFailedAttempts) {
+                MemoryLogStore.warn("Serwer importu QR LAN zamknięty po $fails błędnych próbach autoryzacji.")
+                _remainingSeconds.value = 0
+                _expired.value = true
+                stop()
+            }
             return
         }
 
@@ -227,6 +260,7 @@ class LanImportServer(
             400 -> "400 Bad Request"
             404 -> "404 Not Found"
             405 -> "405 Method Not Allowed"
+            503 -> "503 Service Unavailable"
             else -> "$code Error"
         }
         val headers = "HTTP/1.1 $status\r\n" +
@@ -338,14 +372,20 @@ class LanImportServer(
 
     companion object {
         const val WINDOW_SECONDS = 60
+        const val MIN_TOKEN_LENGTH = 8
+        const val TOKEN_LENGTH = 10
+        const val MAX_FAILED_ATTEMPTS = 10
+        const val MAX_CONCURRENT_CONNECTIONS = 4
         private const val MAX_BODY_BYTES = 256 * 1024
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val READ_TIMEOUT_MS = 10_000
         private const val TOKEN_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
         private val secureRandom = SecureRandom()
 
-        private fun randomToken(): String =
-            (0 until 4).map { TOKEN_ALPHABET[secureRandom.nextInt(TOKEN_ALPHABET.length)] }.joinToString("")
+        internal fun randomToken(length: Int = TOKEN_LENGTH): String {
+            require(length >= MIN_TOKEN_LENGTH) { "Token musi mieć min. $MIN_TOKEN_LENGTH znaków." }
+            return (0 until length).map { TOKEN_ALPHABET[secureRandom.nextInt(TOKEN_ALPHABET.length)] }.joinToString("")
+        }
 
         fun lanIpv4(): String? = runCatching {
             NetworkInterface.getNetworkInterfaces()
