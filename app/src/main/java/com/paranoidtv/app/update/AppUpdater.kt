@@ -1,5 +1,6 @@
 package com.paranoidtv.app.update
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -24,6 +25,8 @@ import java.net.URL
 object AppUpdater {
 
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/Jack4B/ParanoidTV/releases/latest"
+    private const val LATEST_RELEASE_WEB = "https://github.com/Jack4B/ParanoidTV/releases/latest"
+    private const val DOWNLOAD_BASE_URL = "https://github.com/Jack4B/ParanoidTV/releases/download"
 
     data class ReleaseInfo(
         val tag: String,
@@ -41,52 +44,99 @@ object AppUpdater {
     }
 
     suspend fun checkLatest(): ReleaseInfo? = withContext(Dispatchers.IO) {
-        runCatching {
-            val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 6_000
-                readTimeout = 6_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "ParanoidTV-Updater/1")
-            }
-            try {
-                if (conn.responseCode !in 200..299) return@runCatching null
-                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val json = JSONObject(body)
-                val tag = json.optString("tag_name").takeIf { it.isNotBlank() } ?: return@runCatching null
-                val version = tag.removePrefix("v").trim()
-                val htmlUrl = json.optString("html_url").ifBlank {
-                    "https://github.com/Jack4B/ParanoidTV/releases/latest"
-                }
+        checkViaApi() ?: checkViaRedirect()
+    }
 
-                val expectedSuffix = if (BuildConfig.IS_MOBILE_UI) "-mobile.apk" else "-tv.apk"
-                var apkUrl: String? = null
-                var assetName: String? = null
-                val assets = json.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(i) ?: continue
-                        val name = asset.optString("name")
-                        if (name.endsWith(expectedSuffix, ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
-                            assetName = name
-                            break
-                        }
+    private fun checkViaApi(): ReleaseInfo? = runCatching {
+        val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 6_000
+            readTimeout = 6_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching null
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val json = JSONObject(body)
+            val tag = json.optString("tag_name").takeIf { it.isNotBlank() } ?: return@runCatching null
+            val version = tag.removePrefix("v").trim()
+            val htmlUrl = json.optString("html_url").ifBlank { LATEST_RELEASE_WEB }
+
+            val expectedSuffix = if (BuildConfig.IS_MOBILE_UI) "-mobile.apk" else "-tv.apk"
+            var apkUrl: String? = null
+            var assetName: String? = null
+            val assets = json.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name")
+                    if (name.endsWith(expectedSuffix, ignoreCase = true)) {
+                        apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
+                        assetName = name
+                        break
                     }
                 }
-
-                ReleaseInfo(
-                    tag = tag,
-                    versionName = version,
-                    apkUrl = apkUrl,
-                    assetName = assetName,
-                    htmlUrl = htmlUrl,
-                    isNewer = isNewerSemver(version, BuildConfig.VERSION_NAME),
-                )
-            } finally {
-                conn.disconnect()
             }
-        }.getOrNull()
+
+            ReleaseInfo(
+                tag = tag,
+                versionName = version,
+                apkUrl = apkUrl,
+                assetName = assetName,
+                htmlUrl = htmlUrl,
+                isNewer = isNewerSemver(version, BuildConfig.VERSION_NAME),
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    /**
+     * Fallback odporny na limit zapytań REST API GitHub (HTTP 403 ze współdzielonych IP VPN):
+     * odczytuje nagłówek `Location` z przekierowania `github.com/.../releases/latest -> .../tag/vX.Y.Z`.
+     */
+    private fun checkViaRedirect(): ReleaseInfo? = runCatching {
+        val conn = (URL(LATEST_RELEASE_WEB).openConnection() as HttpURLConnection).apply {
+            requestMethod = "HEAD"
+            instanceFollowRedirects = false
+            connectTimeout = 6_000
+            readTimeout = 6_000
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 301..308) return@runCatching null
+            val location = conn.getHeaderField("Location") ?: return@runCatching null
+            val tag = parseTagFromRedirectLocation(location) ?: return@runCatching null
+            val version = tag.removePrefix("v").trim()
+            val (assetName, apkUrl) = buildDirectApkAsset(tag, BuildConfig.IS_MOBILE_UI)
+            ReleaseInfo(
+                tag = tag,
+                versionName = version,
+                apkUrl = apkUrl,
+                assetName = assetName,
+                htmlUrl = location,
+                isNewer = isNewerSemver(version, BuildConfig.VERSION_NAME),
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    internal fun parseTagFromRedirectLocation(location: String?): String? {
+        if (location.isNullOrBlank()) return null
+        val marker = "/releases/tag/"
+        val idx = location.indexOf(marker)
+        if (idx < 0) return null
+        return location.substring(idx + marker.length)
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim('/')
+            .takeIf { it.isNotBlank() }
+    }
+
+    internal fun buildDirectApkAsset(tag: String, isMobile: Boolean): Pair<String, String> {
+        val name = if (isMobile) "ParanoidVPN-$tag-mobile.apk" else "ParanoidTV-$tag-tv.apk"
+        return name to "$DOWNLOAD_BASE_URL/$tag/$name"
     }
 
     /**
@@ -148,6 +198,7 @@ object AppUpdater {
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.updater", apkFile)
                 val installIntent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(uri, "application/vnd.android.package-archive")
+                    clipData = ClipData.newRawUri(null, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
@@ -167,7 +218,6 @@ object AppUpdater {
                 instanceFollowRedirects = false
                 connectTimeout = 12_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "ParanoidTV-Updater/1")
             }
             try {
                 val code = conn.responseCode
