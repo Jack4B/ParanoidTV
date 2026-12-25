@@ -34,8 +34,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +56,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.tv.material3.Text
 import com.paranoidtv.app.BuildConfig
 import com.paranoidtv.app.privacy.MemoryLogStore
+import com.paranoidtv.app.storage.SecureStorage
 import com.paranoidtv.app.transfer.ConfigImporter
 import com.paranoidtv.app.ui.components.ParanoidFocusableCard
 import com.paranoidtv.app.ui.theme.ParanoidPalette
@@ -159,6 +163,39 @@ class MainActivity : ComponentActivity() {
                                     is PendingImportAction.FileUri -> importFromUri(pending.uri)
                                 }
                             },
+                        )
+                    }
+
+                    // Trwały błąd Android Keystore — nigdy nie kasuje danych automatycznie; reset tylko za zgodą użytkownika
+                    val vaultErr by SecureStorage.vaultError.collectAsState()
+                    var vaultDialogDismissed by remember(vaultErr) { mutableStateOf(false) }
+                    if (vaultErr != null && !vaultDialogDismissed) {
+                        VaultKeystoreErrorDialog(
+                            errorMessage = vaultErr!!,
+                            onRetry = {
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    val ok = SecureStorage.retryOpenVault(this@MainActivity)
+                                    withContext(Dispatchers.Main) {
+                                        importBannerState.value = if (ok) {
+                                            "✓ Przywrócono dostęp do zaszyfrowanego magazynu."
+                                        } else {
+                                            "✗ Keystore nadal niedostępny — dane nie zostały usunięte."
+                                        }
+                                    }
+                                }
+                            },
+                            onConfirmReset = {
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    val res = SecureStorage.resetVaultWithUserConsent(this@MainActivity)
+                                    withContext(Dispatchers.Main) {
+                                        importBannerState.value = res.fold(
+                                            onSuccess = { "✓ Utworzono nowy zaszyfrowany magazyn." },
+                                            onFailure = { "✗ ${it.message ?: "Reset magazynu nie powiódł się."}" },
+                                        )
+                                    }
+                                }
+                            },
+                            onDismissTemporary = { vaultDialogDismissed = true },
                         )
                     }
                 }
@@ -483,6 +520,184 @@ private fun ViewImportConfirmDialog(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultKeystoreErrorDialog(
+    errorMessage: String,
+    onRetry: () -> Unit,
+    onConfirmReset: () -> Unit,
+    onDismissTemporary: () -> Unit,
+) {
+    var confirmResetStep by remember { mutableStateOf(false) }
+    val safeFocus = remember { FocusRequester() }
+    LaunchedEffect(confirmResetStep) {
+        delay(80)
+        runCatching { safeFocus.requestFocus() }
+    }
+
+    Dialog(onDismissRequest = onDismissTemporary) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(ParanoidPalette.SurfaceCard)
+                .border(1.dp, ParanoidPalette.StatusDanger.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (!confirmResetStep) {
+                Text(
+                    text = "Błąd zaszyfrowanego magazynu (Keystore)",
+                    color = ParanoidPalette.StatusDanger,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = errorMessage,
+                    color = ParanoidPalette.TextPrimary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
+                Text(
+                    text = "Aplikacja działa w trybie awaryjnym w pamięci RAM i NIE usunęła automatycznie zapisanych profili. Spróbuj ponowić odczyt (np. po odblokowaniu ekranu / restarcie urządzenia) albo zresetuj magazyn ręcznie.",
+                    color = ParanoidPalette.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ParanoidFocusableCard(
+                        onClick = onRetry,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(safeFocus),
+                        containerColor = ComposeColor(0xFF15382B),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Ponów",
+                                color = ParanoidPalette.StatusConnected,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    ParanoidFocusableCard(
+                        onClick = onDismissTemporary,
+                        modifier = Modifier.weight(1f),
+                        containerColor = ParanoidPalette.SurfaceCardElevated,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Później",
+                                color = ParanoidPalette.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+                ParanoidFocusableCard(
+                    onClick = { confirmResetStep = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = ComposeColor(0xFF33151B),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Resetuj magazyn (usunie zapisane profile)...",
+                            color = ParanoidPalette.StatusDanger,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "Potwierdź trwałe wyczyszczenie magazynu",
+                    color = ParanoidPalette.StatusDanger,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Ta operacja usunie zaszyfrowany plik magazynu i klucz Android Keystore. Wszystkie zapisane profile VPN oraz konfigurację VPS trzeba będzie zaimportować ponownie.",
+                    color = ParanoidPalette.TextPrimary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ParanoidFocusableCard(
+                        onClick = { confirmResetStep = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(safeFocus),
+                        containerColor = ParanoidPalette.SurfaceCardElevated,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Anuluj",
+                                color = ParanoidPalette.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    ParanoidFocusableCard(
+                        onClick = {
+                            confirmResetStep = false
+                            onConfirmReset()
+                        },
+                        modifier = Modifier.weight(1f),
+                        containerColor = ComposeColor(0xFF3D141C),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Wyczyść",
+                                color = ParanoidPalette.StatusDanger,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
             }

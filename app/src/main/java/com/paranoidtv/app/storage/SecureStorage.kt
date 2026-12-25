@@ -61,6 +61,9 @@ object SecureStorage {
     private const val KEY_WG_BRIDGE_PORT = "wg_bridge_port"
     private const val KEY_ACCESS_STATUS_URL = "access_status_url"
 
+    private const val VAULT_OPEN_MAX_ATTEMPTS = 3
+    private const val VAULT_RETRY_BACKOFF_MS = 150L
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -72,60 +75,144 @@ object SecureStorage {
     private val _state = MutableStateFlow(ParanoidSettingsState())
     val state: StateFlow<ParanoidSettingsState> = _state.asStateFlow()
 
+    private val _vaultError = MutableStateFlow<String?>(null)
+    val vaultError: StateFlow<String?> = _vaultError.asStateFlow()
+
     val current: ParanoidSettingsState get() = _state.value
+
+    internal data class VaultOpenOutcome(
+        val prefs: SharedPreferences,
+        val error: String?,
+        val attempts: Int,
+        val usingFallback: Boolean,
+    )
+
+    internal fun openPrefsWithRetries(
+        maxAttempts: Int = VAULT_OPEN_MAX_ATTEMPTS,
+        backoffMs: Long = VAULT_RETRY_BACKOFF_MS,
+        openAttempt: () -> SharedPreferences,
+        sleep: (Long) -> Unit = { ms -> if (ms > 0L) Thread.sleep(ms) },
+        fallbackFactory: () -> SharedPreferences = { InMemorySharedPreferences() },
+    ): VaultOpenOutcome {
+        val totalAttempts = maxAttempts.coerceAtLeast(1)
+        var lastError: Throwable? = null
+        for (attempt in 1..totalAttempts) {
+            try {
+                val opened = openAttempt()
+                return VaultOpenOutcome(
+                    prefs = opened,
+                    error = null,
+                    attempts = attempt,
+                    usingFallback = false,
+                )
+            } catch (t: Throwable) {
+                lastError = t
+                if (attempt < totalAttempts) {
+                    runCatching { sleep(backoffMs * attempt) }
+                }
+            }
+        }
+        val errClass = lastError?.javaClass?.simpleName ?: "Exception"
+        val errDetail = lastError?.message?.take(120)?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+        return VaultOpenOutcome(
+            prefs = fallbackFactory(),
+            error = "Nie udało się otworzyć zaszyfrowanego magazynu Android Keystore po $totalAttempts próbach: $errClass$errDetail. Zapisane profile nie zostały usunięte.",
+            attempts = totalAttempts,
+            usingFallback = true,
+        )
+    }
 
     fun init(context: Context) {
         if (prefs != null) return
         synchronized(this) {
             if (prefs != null) return
             val appCtx = context.applicationContext
-            prefs = createEncryptedPrefs(appCtx)
-            // Ensure a stable randomized high loopback port for AmneziaWG bridge
-            val p = prefs!!
+            val outcome = openPrefsWithRetries(openAttempt = { createEncryptedPrefs(appCtx) })
+            prefs = outcome.prefs
+            _vaultError.value = outcome.error
+            if (outcome.usingFallback) {
+                MemoryLogStore.error("Błąd Keystore — uruchomiono tryb awaryjny w pamięci (dane na dysku zachowane).")
+            }
+            val p = outcome.prefs
             if (!p.contains(KEY_WG_BRIDGE_PORT)) {
-                p.edit().putInt(KEY_WG_BRIDGE_PORT, Random.nextInt(24000, 56000)).apply()
+                runCatching { p.edit().putInt(KEY_WG_BRIDGE_PORT, Random.nextInt(24000, 56000)).apply() }
             }
             _state.value = readState(p)
         }
     }
 
-    private fun createEncryptedPrefs(context: Context): SharedPreferences {
-        return try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        } catch (e: Exception) {
-            MemoryLogStore.warn("Keystore niedostępny, odtwarzam zaszyfrowany magazyn: ${e.javaClass.simpleName}")
-            runCatching { context.deleteSharedPreferences(PREFS_NAME) }
-            runCatching {
-                val ks = java.security.KeyStore.getInstance("AndroidKeyStore")
-                ks.load(null)
-                if (ks.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
-                    ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
-                }
+    /**
+     * Ponawia próbę otwarcia zaszyfrowanego magazynu bez kasowania danych.
+     * Zwraca `true`, jeśli magazyn Keystore został poprawnie otwarty.
+     */
+    fun retryOpenVault(context: Context): Boolean = synchronized(this) {
+        val appCtx = context.applicationContext
+        val outcome = openPrefsWithRetries(openAttempt = { createEncryptedPrefs(appCtx) })
+        if (!outcome.usingFallback) {
+            prefs = outcome.prefs
+            _vaultError.value = null
+            if (!outcome.prefs.contains(KEY_WG_BRIDGE_PORT)) {
+                runCatching { outcome.prefs.edit().putInt(KEY_WG_BRIDGE_PORT, Random.nextInt(24000, 56000)).apply() }
             }
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
+            _state.value = readState(outcome.prefs)
+            MemoryLogStore.info("Odzyskano dostęp do zaszyfrowanego magazynu Android Keystore.")
+            true
+        } else {
+            _vaultError.value = outcome.error
+            false
         }
     }
 
-    private fun requirePrefs(): SharedPreferences =
-        prefs ?: error("SecureStorage.init(context) must be called in Application.onCreate()")
+    /**
+     * Kasuje uszkodzony magazyn i klucz MasterKey WYŁĄCZNIE po świadomej zgodzie użytkownika w UI.
+     */
+    fun resetVaultWithUserConsent(context: Context): Result<Unit> = synchronized(this) {
+        val appCtx = context.applicationContext
+        MemoryLogStore.warn("Użytkownik potwierdził reset zaszyfrowanego magazynu Keystore.")
+        runCatching { appCtx.deleteSharedPreferences(PREFS_NAME) }
+        runCatching {
+            val ks = java.security.KeyStore.getInstance("AndroidKeyStore")
+            ks.load(null)
+            if (ks.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
+                ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+            }
+        }
+        val outcome = openPrefsWithRetries(openAttempt = { createEncryptedPrefs(appCtx) })
+        prefs = outcome.prefs
+        _vaultError.value = outcome.error
+        if (!outcome.prefs.contains(KEY_WG_BRIDGE_PORT)) {
+            runCatching { outcome.prefs.edit().putInt(KEY_WG_BRIDGE_PORT, Random.nextInt(24000, 56000)).apply() }
+        }
+        _state.value = readState(outcome.prefs)
+        if (outcome.usingFallback) {
+            Result.failure(IllegalStateException(outcome.error ?: "Keystore nadal niedostępny po resecie."))
+        } else {
+            Result.success(Unit)
+        }
+    }
+
+    private fun createEncryptedPrefs(context: Context): SharedPreferences {
+        val masterKey = MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        return EncryptedSharedPreferences.create(
+            context,
+            PREFS_NAME,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+    }
+
+    private fun requirePrefs(): SharedPreferences {
+        prefs?.let { return it }
+        synchronized(this) {
+            prefs?.let { return it }
+            val fallback = InMemorySharedPreferences()
+            prefs = fallback
+            return fallback
+        }
+    }
 
     private fun readState(p: SharedPreferences): ParanoidSettingsState {
         val rawProfiles = p.getString(KEY_PROFILES, null)?.let { raw ->
