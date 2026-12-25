@@ -305,6 +305,7 @@ backup_singbox_config() {
     local backup_path
     backup_path="$(mktemp "${BACKUP_DIR}/oracle-mysterium-config.${ts}.XXXXXX.json")"
     cp -p "$SINGBOX_CFG" "$backup_path"
+    touch "$backup_path"
     chmod 600 "$backup_path"
     chown root:root "$backup_path"
     prune_script_backups
@@ -323,6 +324,7 @@ backup_state_file() {
     local backup_path
     backup_path="$(mktemp "${BACKUP_DIR}/oracle-mysterium-state.${ts}.XXXXXX.json")"
     cp -p "$STATE_FILE" "$backup_path"
+    touch "$backup_path"
     chmod 600 "$backup_path"
     chown root:root "$backup_path"
     prune_script_backups
@@ -757,12 +759,15 @@ def is_vless_private_guard(rule: dict) -> bool:
         return True
     return False
 
+def is_direct_route_rule(rule: dict) -> bool:
+    return rule.get("outbound") == "direct" and rule.get("action", "route") == "route"
+
 other_route_rules = [
     r for r in (route.get("rules") or [])
     if not is_mysterium_route_rule(r) and not is_vless_private_guard(r)
 ]
-non_direct_rules = [r for r in other_route_rules if not (r.get("action") == "route" and r.get("outbound") == "direct")]
-direct_rules = [r for r in other_route_rules if r.get("action") == "route" and r.get("outbound") == "direct"]
+non_direct_rules = [r for r in other_route_rules if not is_direct_route_rule(r)]
+direct_rules = [r for r in other_route_rules if is_direct_route_rule(r)]
 vless_private_guard_rules = [
     {"inbound": [vless_tag], "action": "resolve", "strategy": "ipv4_only"},
     {"inbound": [vless_tag], "ip_is_private": True, "action": "reject"},
