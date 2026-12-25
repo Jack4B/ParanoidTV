@@ -23,6 +23,22 @@ class MemoryLogStoreAndPrivacyTest {
     }
 
     @Test
+    fun redactsFullParanoidAndParanoidsLinksIncludingFragmentCode() {
+        val raw = "Import paranoid://203.0.113.10:8443/e923dba6548665e5.pconf#9H4K7M2P8Q5R " +
+            "oraz paranoids://vpn.example.com/a1b2c3d4e5f60708.pconf#SUPERSECRET99 koniec"
+        val safe = LogPrivacy.redact(raw)
+
+        assertFalse(safe.contains("203.0.113.10"))
+        assertFalse(safe.contains("e923dba6548665e5"))
+        assertFalse(safe.contains("9H4K7M2P8Q5R"))
+        assertFalse(safe.contains("vpn.example.com"))
+        assertFalse(safe.contains("SUPERSECRET99"))
+        assertTrue(safe.contains("paranoid://<redacted>"))
+        assertTrue(safe.contains("paranoids://<redacted>"))
+        assertTrue(safe.endsWith("koniec"))
+    }
+
+    @Test
     fun enforcesRamRingBufferLimitAndClears() {
         MemoryLogStore.clear()
         repeat(MemoryLogStore.MAX_LINES + 50) { i ->

@@ -7,7 +7,7 @@ package com.paranoidtv.app.privacy
 object LogPrivacy {
     private val keyPattern = Regex("""(?i)(PrivateKey|PresharedKey|password|private_key|pre_shared_key)\s*[:=]\s*["']?[^\s"',}]+["']?""")
     private val uuidPattern = Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""")
-    private val uriSecretPattern = Regex("""(vless|hy2|hysteria2|ss)://\S+""", RegexOption.IGNORE_CASE)
+    private val uriSecretPattern = Regex("""(vless|hy2|hysteria2|ss|paranoids?)://\S+""", RegexOption.IGNORE_CASE)
 
     fun redact(text: String?): String {
         if (text.isNullOrBlank()) return ""
