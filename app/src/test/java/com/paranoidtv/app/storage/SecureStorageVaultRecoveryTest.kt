@@ -1,5 +1,6 @@
 package com.paranoidtv.app.storage
 
+import com.paranoidtv.app.vpn.KillSwitchPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -53,7 +54,7 @@ class SecureStorageVaultRecoveryTest {
         assertTrue(outcome.usingFallback)
         assertNotNull(outcome.error)
         assertTrue(outcome.error!!.contains("Keystore"))
-        assertTrue(outcome.error!!.contains("nie zostały usunięte"))
+        assertTrue(outcome.error.contains("nie zostały usunięte"))
 
         // Awaryjny magazyn w pamięci działa bez crasha
         outcome.prefs.edit().putString("k", "v").putBoolean("b", true).putInt("n", 42).apply()
@@ -62,5 +63,57 @@ class SecureStorageVaultRecoveryTest {
         assertEquals(42, outcome.prefs.getInt("n", 0))
         outcome.prefs.edit().remove("k").apply()
         assertNull(outcome.prefs.getString("k", null))
+    }
+
+    @Test
+    fun protectionFlagsMigrateToPlainPrefsAndSurviveKeystoreFallback() {
+        val encryptedVault = InMemorySharedPreferences().apply {
+            edit()
+                .putBoolean("started_by_user", true)
+                .putBoolean("kill_switch_enabled", true)
+                .putBoolean("auto_connect_on_boot", true)
+                .commit()
+        }
+        val plainFlags = InMemorySharedPreferences()
+
+        // 1. Migracja istniejących wartości przy normalnym starcie
+        SecureStorage.initForTest(encryptedVault, plainFlags, usingFallback = false)
+        assertTrue(plainFlags.getBoolean("started_by_user", false))
+        assertTrue(plainFlags.getBoolean("kill_switch_enabled", false))
+        assertTrue(plainFlags.getBoolean("auto_connect_on_boot", false))
+
+        // 2. Symulacja błędu Keystore przy kolejnym starcie (puste InMemorySharedPreferences jako fallback)
+        val freshFallbackRam = InMemorySharedPreferences()
+        SecureStorage.initForTest(freshFallbackRam, plainFlags, usingFallback = true)
+        assertTrue(SecureStorage.isVaultInFallbackMode)
+        assertTrue(SecureStorage.startedByUser)
+        assertTrue(SecureStorage.current.killSwitchEnabled)
+        assertTrue(SecureStorage.current.autoConnectOnBoot)
+
+        // 3. Polityka przy fallbacku + startedByUser + killSwitch wybiera blokujący TUN zamiast stopSelf()
+        assertEquals(
+            KillSwitchPolicy.RecoveryStartDecision.ENGAGE_KILL_SWITCH_BLACKHOLE,
+            KillSwitchPolicy.recoveryStartDecision(
+                vaultInFallbackMode = true,
+                startedByUser = SecureStorage.startedByUser,
+                killSwitchEnabled = SecureStorage.current.killSwitchEnabled,
+            ),
+        )
+        assertEquals(
+            KillSwitchPolicy.RecoveryStartDecision.STOP_SERVICE,
+            KillSwitchPolicy.recoveryStartDecision(
+                vaultInFallbackMode = true,
+                startedByUser = true,
+                killSwitchEnabled = false,
+            ),
+        )
+        assertEquals(
+            KillSwitchPolicy.RecoveryStartDecision.START_TUNNEL,
+            KillSwitchPolicy.recoveryStartDecision(
+                vaultInFallbackMode = false,
+                startedByUser = true,
+                killSwitchEnabled = true,
+            ),
+        )
     }
 }

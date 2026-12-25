@@ -93,9 +93,41 @@ class ParanoidVpnService :
                 return START_STICKY
             }
             if (pendingQrRestore == KillSwitchPolicy.QrRestoreAction.RESTART_TUNNEL || SecureStorage.startedByUser) {
-                MemoryLogStore.info("Wznawianie tunelu po restarcie procesu przez system…")
+                MemoryLogStore.info("Wznawianie ochrony VPN po restarcie procesu przez system…")
                 promoteToForeground(getString(R.string.status_connecting))
-                serviceScope.launch { startTunnel(cmdSeq = seq, startId = startId) }
+                serviceScope.launch {
+                    if (SecureStorage.isVaultInFallbackMode) {
+                        SecureStorage.retryOpenVault(this@ParanoidVpnService)
+                    }
+                    when (
+                        KillSwitchPolicy.recoveryStartDecision(
+                            vaultInFallbackMode = SecureStorage.isVaultInFallbackMode,
+                            startedByUser = true,
+                            killSwitchEnabled = SecureStorage.current.killSwitchEnabled,
+                        )
+                    ) {
+                        KillSwitchPolicy.RecoveryStartDecision.ENGAGE_KILL_SWITCH_BLACKHOLE -> {
+                            lifecycleMutex.withLock {
+                                closeCoreLocked()
+                                failStart(
+                                    reason = "Magazyn Keystore niedostępny po restarcie — aktywna blokada Kill Switch.",
+                                    allowKillSwitchBlackhole = true,
+                                    cmdSeq = seq,
+                                    startId = startId,
+                                )
+                            }
+                        }
+                        KillSwitchPolicy.RecoveryStartDecision.START_TUNNEL -> {
+                            startTunnel(cmdSeq = seq, startId = startId)
+                        }
+                        KillSwitchPolicy.RecoveryStartDecision.STOP_SERVICE -> {
+                            if (KillSwitchPolicy.shouldStopServiceAfterStop(seq, commandSeq.get())) {
+                                ServiceCompat.stopForeground(this@ParanoidVpnService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                                stopSelf(startId)
+                            }
+                        }
+                    }
+                }
                 return START_STICKY
             }
             stopSelf(startId)
@@ -288,7 +320,31 @@ class ParanoidVpnService :
     private suspend fun startTunnel(cmdSeq: Long = commandSeq.get(), startId: Int = latestStartId) = lifecycleMutex.withLock {
         stopping = false
         SecureStorage.startedByUser = true
+
+        // Jeśli zaszyfrowany magazyn jest w trybie awaryjnym RAM, ponów jego otwarcie przed założeniem blokady
+        if (SecureStorage.isVaultInFallbackMode) {
+            SecureStorage.retryOpenVault(this@ParanoidVpnService)
+        }
         val settings = SecureStorage.current
+        if (SecureStorage.isVaultInFallbackMode && settings.activeProfile == null && settings.vpsConfig == null) {
+            if (settings.killSwitchEnabled) {
+                closeCoreLocked()
+                failStart(
+                    reason = "Magazyn Keystore niedostępny — aktywna blokada Kill Switch.",
+                    allowKillSwitchBlackhole = true,
+                    cmdSeq = cmdSeq,
+                    startId = startId,
+                )
+            } else {
+                failStart(
+                    reason = "Magazyn Keystore niedostępny — brak zapisanych profili.",
+                    allowKillSwitchBlackhole = false,
+                    cmdSeq = cmdSeq,
+                    startId = startId,
+                )
+            }
+            return@withLock
+        }
         val profile = settings.activeProfile
 
         TunnelStateHolder.update {

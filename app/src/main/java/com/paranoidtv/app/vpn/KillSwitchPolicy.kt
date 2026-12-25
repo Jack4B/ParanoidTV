@@ -10,6 +10,28 @@ object KillSwitchPolicy {
 
     enum class BootAction { DO_NOTHING, START_VPN_SERVICE }
     enum class QrRestoreAction { NONE, RESTART_TUNNEL, RESTORE_KILL_SWITCH_BLACKHOLE }
+    enum class RecoveryStartDecision { STOP_SERVICE, START_TUNNEL, ENGAGE_KILL_SWITCH_BLACKHOLE }
+
+    /**
+     * Decyzja przy starcie po `intent == null` lub starcie systemu:
+     * gdy zaszyfrowany magazyn nadal jest w trybie awaryjnym RAM (mimo ponowienia),
+     * a `startedByUser` i `killSwitchEnabled` są włączone, usługa zakłada blokujący TUN zamiast `stopSelf()`.
+     */
+    fun recoveryStartDecision(
+        vaultInFallbackMode: Boolean,
+        startedByUser: Boolean,
+        killSwitchEnabled: Boolean,
+    ): RecoveryStartDecision {
+        if (!startedByUser) return RecoveryStartDecision.STOP_SERVICE
+        if (vaultInFallbackMode) {
+            return if (killSwitchEnabled) {
+                RecoveryStartDecision.ENGAGE_KILL_SWITCH_BLACKHOLE
+            } else {
+                RecoveryStartDecision.STOP_SERVICE
+            }
+        }
+        return RecoveryStartDecision.START_TUNNEL
+    }
 
     /**
      * Określa akcję przy starcie systemu (`BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`):

@@ -23,6 +23,9 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 SecureStorage.init(context)
+                if (SecureStorage.isVaultInFallbackMode) {
+                    SecureStorage.retryOpenVault(context)
+                }
                 val settings = SecureStorage.current
                 if (!settings.autoConnectOnBoot || !SecureStorage.startedByUser) return@launch
                 if (VpnService.prepare(context) != null) {

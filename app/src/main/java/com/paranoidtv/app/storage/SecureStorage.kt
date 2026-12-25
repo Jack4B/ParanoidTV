@@ -50,6 +50,7 @@ data class ParanoidSettingsState(
 object SecureStorage {
 
     private const val PREFS_NAME = "paranoidtv_secure_vault"
+    private const val FLAGS_PREFS_NAME = "paranoidtv_protection_flags"
 
     private const val KEY_PROFILES = "profiles_json"
     private const val KEY_SELECTED_PROFILE = "selected_profile_id"
@@ -78,6 +79,14 @@ object SecureStorage {
 
     @Volatile
     private var prefs: SharedPreferences? = null
+
+    @Volatile
+    private var flagsPrefs: SharedPreferences? = null
+
+    @Volatile
+    private var usingFallbackPrefs: Boolean = false
+
+    val isVaultInFallbackMode: Boolean get() = usingFallbackPrefs
 
     private val stateLock = Any()
 
@@ -131,14 +140,61 @@ object SecureStorage {
         )
     }
 
+    /**
+     * Synchronizuje niepoufne flagi ochrony (`startedByUser`, `killSwitchEnabled`, `autoConnectOnBoot`)
+     * pomiędzy zaszyfrowanym magazynem a zwykłym [SharedPreferences]:
+     * - Gdy Keystore działa (`!usingFallback`), migruje obecne wartości do zwykłych preferencji.
+     * - Gdy magazyn jest w trybie awaryjnym RAM (`usingFallback`), odtwarza flagi ze zwykłych preferencji,
+     *   aby Kill Switch i wznowienie po restarcie/boocie mogły założyć blokujący TUN.
+     */
+    internal fun syncProtectionFlags(
+        vaultPrefs: SharedPreferences,
+        plainFlags: SharedPreferences,
+        usingFallback: Boolean,
+    ) {
+        if (!usingFallback) {
+            val edit = plainFlags.edit()
+            var changed = false
+            if (!plainFlags.contains(KEY_STARTED_BY_USER) && vaultPrefs.contains(KEY_STARTED_BY_USER)) {
+                edit.putBoolean(KEY_STARTED_BY_USER, vaultPrefs.getBoolean(KEY_STARTED_BY_USER, false))
+                changed = true
+            }
+            if (!plainFlags.contains(KEY_KILL_SWITCH)) {
+                edit.putBoolean(KEY_KILL_SWITCH, vaultPrefs.getBoolean(KEY_KILL_SWITCH, true))
+                changed = true
+            }
+            if (!plainFlags.contains(KEY_AUTO_CONNECT)) {
+                edit.putBoolean(KEY_AUTO_CONNECT, vaultPrefs.getBoolean(KEY_AUTO_CONNECT, false))
+                changed = true
+            }
+            if (changed) edit.apply()
+        } else {
+            val edit = vaultPrefs.edit()
+            if (plainFlags.contains(KEY_STARTED_BY_USER)) {
+                edit.putBoolean(KEY_STARTED_BY_USER, plainFlags.getBoolean(KEY_STARTED_BY_USER, false))
+            }
+            if (plainFlags.contains(KEY_KILL_SWITCH)) {
+                edit.putBoolean(KEY_KILL_SWITCH, plainFlags.getBoolean(KEY_KILL_SWITCH, true))
+            }
+            if (plainFlags.contains(KEY_AUTO_CONNECT)) {
+                edit.putBoolean(KEY_AUTO_CONNECT, plainFlags.getBoolean(KEY_AUTO_CONNECT, false))
+            }
+            edit.apply()
+        }
+    }
+
     fun init(context: Context) {
         if (prefs != null) return
         synchronized(stateLock) {
             if (prefs != null) return
             val appCtx = context.applicationContext
+            val plainFlags = appCtx.getSharedPreferences(FLAGS_PREFS_NAME, Context.MODE_PRIVATE)
+            flagsPrefs = plainFlags
             val outcome = openPrefsWithRetries(openAttempt = { createEncryptedPrefs(appCtx) })
             prefs = outcome.prefs
+            usingFallbackPrefs = outcome.usingFallback
             _vaultError.value = outcome.error
+            syncProtectionFlags(outcome.prefs, plainFlags, outcome.usingFallback)
             if (outcome.usingFallback) {
                 MemoryLogStore.error("Błąd Keystore — uruchomiono tryb awaryjny w pamięci (dane na dysku zachowane).")
             }
@@ -150,10 +206,19 @@ object SecureStorage {
         }
     }
 
-    internal fun initForTest(testPrefs: SharedPreferences) {
+    internal fun initForTest(
+        testPrefs: SharedPreferences,
+        testFlagsPrefs: SharedPreferences? = null,
+        usingFallback: Boolean = false,
+    ) {
         synchronized(stateLock) {
             prefs = testPrefs
-            _vaultError.value = null
+            flagsPrefs = testFlagsPrefs
+            usingFallbackPrefs = usingFallback
+            _vaultError.value = if (usingFallback) "Test Keystore fallback" else null
+            if (testFlagsPrefs != null) {
+                syncProtectionFlags(testPrefs, testFlagsPrefs, usingFallback)
+            }
             _state.value = readState(testPrefs)
         }
     }
@@ -168,10 +233,15 @@ object SecureStorage {
      */
     fun retryOpenVault(context: Context): Boolean = synchronized(stateLock) {
         val appCtx = context.applicationContext
+        val plainFlags = flagsPrefs ?: appCtx.getSharedPreferences(FLAGS_PREFS_NAME, Context.MODE_PRIVATE).also {
+            flagsPrefs = it
+        }
         val outcome = openPrefsWithRetries(openAttempt = { createEncryptedPrefs(appCtx) })
         if (!outcome.usingFallback) {
             prefs = outcome.prefs
+            usingFallbackPrefs = false
             _vaultError.value = null
+            syncProtectionFlags(outcome.prefs, plainFlags, usingFallback = false)
             if (!outcome.prefs.contains(KEY_WG_BRIDGE_PORT)) {
                 runCatching { outcome.prefs.edit().putInt(KEY_WG_BRIDGE_PORT, Random.nextInt(24000, 56000)).apply() }
             }
@@ -179,8 +249,9 @@ object SecureStorage {
             MemoryLogStore.info("Odzyskano dostęp do zaszyfrowanego magazynu Android Keystore.")
             true
         } else {
+            usingFallbackPrefs = true
             _vaultError.value = outcome.error
-            false
+            true.not()
         }
     }
 
@@ -189,6 +260,9 @@ object SecureStorage {
      */
     fun resetVaultWithUserConsent(context: Context): Result<Unit> = synchronized(stateLock) {
         val appCtx = context.applicationContext
+        val plainFlags = flagsPrefs ?: appCtx.getSharedPreferences(FLAGS_PREFS_NAME, Context.MODE_PRIVATE).also {
+            flagsPrefs = it
+        }
         MemoryLogStore.warn("Użytkownik potwierdził reset zaszyfrowanego magazynu Keystore.")
         runCatching { appCtx.deleteSharedPreferences(PREFS_NAME) }
         runCatching {
@@ -200,7 +274,9 @@ object SecureStorage {
         }
         val outcome = openPrefsWithRetries(openAttempt = { createEncryptedPrefs(appCtx) })
         prefs = outcome.prefs
+        usingFallbackPrefs = outcome.usingFallback
         _vaultError.value = outcome.error
+        syncProtectionFlags(outcome.prefs, plainFlags, outcome.usingFallback)
         if (!outcome.prefs.contains(KEY_WG_BRIDGE_PORT)) {
             runCatching { outcome.prefs.edit().putInt(KEY_WG_BRIDGE_PORT, Random.nextInt(24000, 56000)).apply() }
         }
@@ -542,6 +618,7 @@ object SecureStorage {
     fun setKillSwitch(enabled: Boolean) {
         commit(updateState = { it.copy(killSwitchEnabled = enabled) }) { _, next ->
             putBoolean(KEY_KILL_SWITCH, next.killSwitchEnabled)
+            flagsPrefs?.edit()?.putBoolean(KEY_KILL_SWITCH, next.killSwitchEnabled)?.apply()
         }
     }
 
@@ -579,6 +656,7 @@ object SecureStorage {
     fun setAutoConnectOnBoot(enabled: Boolean) {
         commit(updateState = { it.copy(autoConnectOnBoot = enabled) }) { _, next ->
             putBoolean(KEY_AUTO_CONNECT, next.autoConnectOnBoot)
+            flagsPrefs?.edit()?.putBoolean(KEY_AUTO_CONNECT, next.autoConnectOnBoot)?.apply()
         }
     }
 
@@ -613,8 +691,16 @@ object SecureStorage {
     }
 
     var startedByUser: Boolean
-        get() = requirePrefs().getBoolean(KEY_STARTED_BY_USER, false)
+        get() = if (usingFallbackPrefs) {
+            flagsPrefs?.getBoolean(KEY_STARTED_BY_USER, false)
+                ?: requirePrefs().getBoolean(KEY_STARTED_BY_USER, false)
+        } else {
+            requirePrefs().getBoolean(KEY_STARTED_BY_USER, false)
+        }
         set(value) {
-            requirePrefs().edit().putBoolean(KEY_STARTED_BY_USER, value).apply()
+            synchronized(stateLock) {
+                requirePrefs().edit().putBoolean(KEY_STARTED_BY_USER, value).apply()
+                flagsPrefs?.edit()?.putBoolean(KEY_STARTED_BY_USER, value)?.apply()
+            }
         }
 }
