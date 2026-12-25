@@ -122,6 +122,7 @@ object AutoConfigBundle {
     fun looksLikeAutoConfigLink(text: String): Boolean {
         val t = text.trim().lowercase()
         return t.startsWith("paranoid://") ||
+            t.startsWith("paranoids://") ||
             ((t.startsWith("http://") || t.startsWith("https://")) &&
                 (t.contains(".pconf") || t.contains(".json") || t.contains("autoconfig")))
     }
@@ -421,31 +422,36 @@ object AutoConfigBundle {
         return Result.success(validated.summary)
     }
 
-    private fun downloadPayload(httpUrl: String): Result<String> = runCatching {
-        val conn = (URL(httpUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8_000
-            readTimeout = 10_000
-            instanceFollowRedirects = true
-        }
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                error("Serwer konfiguracji zwrócił błąd HTTP $code (sprawdź link i otwarty port).")
+    internal var payloadDownloaderForTest: ((String) -> Result<String>)? = null
+
+    private fun downloadPayload(httpUrl: String): Result<String> {
+        payloadDownloaderForTest?.let { return it(httpUrl) }
+        return runCatching {
+            val conn = (URL(httpUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 10_000
+                instanceFollowRedirects = true
             }
-            conn.inputStream.use { input ->
-                val buf = ByteArray(MAX_BUNDLE_BYTES + 1)
-                var total = 0
-                while (total < buf.size) {
-                    val n = input.read(buf, total, buf.size - total)
-                    if (n <= 0) break
-                    total += n
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    error("Serwer konfiguracji zwrócił błąd HTTP $code (sprawdź link i otwarty port).")
                 }
-                if (total > MAX_BUNDLE_BYTES) error("Plik konfiguracji jest zbyt duży.")
-                String(buf, 0, total, Charsets.UTF_8)
+                conn.inputStream.use { input ->
+                    val buf = ByteArray(MAX_BUNDLE_BYTES + 1)
+                    var total = 0
+                    while (total < buf.size) {
+                        val n = input.read(buf, total, buf.size - total)
+                        if (n <= 0) break
+                        total += n
+                    }
+                    if (total > MAX_BUNDLE_BYTES) error("Plik konfiguracji jest zbyt duży.")
+                    String(buf, 0, total, Charsets.UTF_8)
+                }
+            } finally {
+                conn.disconnect()
             }
-        } finally {
-            conn.disconnect()
         }
     }
 

@@ -130,4 +130,45 @@ class AutoConfigBundleTest {
         assertTrue(res.isFailure)
         assertTrue(res.exceptionOrNull()?.message?.contains("v1", ignoreCase = true) == true)
     }
+
+    @Test
+    fun configImporterRecognizesAndImportsParanoidsHttpsLinksEndToEnd() {
+        val code = "9H4K7M2P8Q5R"
+        val link = "paranoids://vpn.example.com:8443/e923dba6548665e5.pconf#$code"
+        assertTrue(AutoConfigBundle.looksLikeAutoConfigLink(link))
+
+        val plain = JSONObject().apply {
+            put("paranoid_bundle", 1)
+            put("bundle_id", "https-test-bundle-1")
+            put("name", "HttpsBundle")
+            put("default_mode", "vless_reality")
+            put("default_doh", "cloudflare")
+            put(
+                "vps_uri",
+                "vless://11111111-2222-3333-4444-555555555555@203.0.113.10:443?security=reality&sni=www.youtube.com&pbk=TestPubKey&type=tcp#HttpsVps",
+            )
+        }.toString()
+        val envelope = AutoConfigBundle.encryptEnvelope(plain, code)
+
+        com.paranoidtv.app.storage.SecureStorage.initForTest(
+            com.paranoidtv.app.storage.InMemorySharedPreferences(),
+        )
+        var capturedUrl: String? = null
+        AutoConfigBundle.payloadDownloaderForTest = { url ->
+            capturedUrl = url
+            Result.success(envelope)
+        }
+        try {
+            val result = ConfigImporter.importRaw(link)
+            assertTrue("Expected ConfigImporter.importRaw(paranoids://...) to succeed: $result", result.isSuccess)
+            assertEquals("https://vpn.example.com:8443/e923dba6548665e5.pconf", capturedUrl)
+            assertEquals("203.0.113.10", com.paranoidtv.app.storage.SecureStorage.current.vpsConfig?.host)
+            assertEquals(
+                "https://vpn.example.com:8443/status/e923dba6548665e5.json",
+                com.paranoidtv.app.storage.SecureStorage.current.accessStatusUrl,
+            )
+        } finally {
+            AutoConfigBundle.payloadDownloaderForTest = null
+        }
+    }
 }
