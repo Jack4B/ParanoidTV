@@ -169,16 +169,30 @@ object AutoConfigBundle {
             }
             return Result.failure(err)
         }
-        return importBundlePayload(rawPayload, target.passphrase).onSuccess {
-            if (statusUrl != null) {
-                SecureStorage.setAccessStatusUrl(statusUrl)
-            }
-        }
+        val sourceId = "url:${target.httpUrl.substringBefore('#').trim()}"
+        return importBundlePayload(
+            rawPayload = rawPayload,
+            passphrase = target.passphrase,
+            bundleSource = sourceId,
+            accessStatusUrl = statusUrl,
+            updateAccessStatusUrl = statusUrl != null,
+        )
     }
 
-    fun importBundlePayload(rawPayload: String, passphrase: String? = null): Result<String> {
+    fun importBundlePayload(
+        rawPayload: String,
+        passphrase: String? = null,
+        bundleSource: String? = null,
+        accessStatusUrl: String? = null,
+        updateAccessStatusUrl: Boolean = false,
+    ): Result<String> {
         val decoded = decodeBundle(rawPayload, passphrase).getOrElse { return Result.failure(it) }
-        return applyBundleToStorage(decoded)
+        return applyBundleToStorage(
+            bundle = decoded,
+            bundleSource = bundleSource,
+            accessStatusUrl = accessStatusUrl,
+            updateAccessStatusUrl = updateAccessStatusUrl,
+        )
     }
 
     fun decodeBundle(rawPayload: String, passphrase: String? = null): Result<DecodedBundle> {
@@ -281,9 +295,29 @@ object AutoConfigBundle {
         )
     }
 
-    private fun applyBundleToStorage(bundle: DecodedBundle): Result<String> {
-        var importedProfiles = 0
-        var hasVps = false
+    internal data class ValidatedBundle(
+        val bundleSource: String,
+        val profiles: List<WireGuardProfile>,
+        val vpsConfig: com.paranoidtv.app.model.VpsConfig?,
+        val dohProvider: DohProvider?,
+        val mtu: Int?,
+        val maskingMode: MaskingMode,
+        val summary: String,
+    )
+
+    /**
+     * Waliduje i parsuje cały pakiet (wszystkie węzły VPS, wszystkie profile .conf oraz vps_uri)
+     * przed jakąkolwiek modyfikacją [SecureStorage]. Błąd w jednym elemencie przerywa cały import.
+     */
+    internal fun validateBundle(
+        bundle: DecodedBundle,
+        bundleSource: String? = null,
+    ): Result<ValidatedBundle> {
+        val resolvedSource = bundleSource?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "bundle:${bundle.name.trim().lowercase()}"
+
+        val parsedProfiles = mutableListOf<WireGuardProfile>()
+        var defaultVpsFromNodes: com.paranoidtv.app.model.VpsConfig? = null
 
         // 1. Server-Side Chaining krajowe węzły VPS (zero kluczy WG na urządzeniu!)
         bundle.vpsNodes.forEachIndexed { idx, node ->
@@ -294,24 +328,24 @@ object AutoConfigBundle {
                 ?.let { CountryCatalog.countryNameForIso(it) }
                 ?: CountryCatalog.inferCountry(node.name).takeIf { it != CountryCatalog.UNKNOWN_COUNTRY }
                 ?: node.name
-            val profile = WireGuardProfile(
-                id = UUID.randomUUID().toString(),
-                name = inferredCountry,
-                provider = node.provider,
-                country = inferredCountry,
-                privateKey = "",
-                addresses = listOf("172.19.0.1/30"),
-                publicKey = "",
-                endpointHost = parsedVps.host,
-                endpointPort = parsedVps.port,
-                vpsExitUri = node.uri,
+            parsedProfiles.add(
+                WireGuardProfile(
+                    id = UUID.randomUUID().toString(),
+                    name = inferredCountry,
+                    provider = node.provider,
+                    country = inferredCountry,
+                    privateKey = "",
+                    addresses = listOf("172.19.0.1/30"),
+                    publicKey = "",
+                    endpointHost = parsedVps.host,
+                    endpointPort = parsedVps.port,
+                    vpsExitUri = node.uri,
+                    bundleSource = resolvedSource,
+                ),
             )
-            SecureStorage.addProfile(profile, select = idx == 0)
-            if (idx == 0 && bundle.vpsUri == null) {
-                SecureStorage.setVpsConfig(parsedVps)
-                hasVps = true
+            if (idx == 0) {
+                defaultVpsFromNodes = parsedVps
             }
-            importedProfiles++
         }
 
         // 2. Klasyczne profile WireGuard (.conf)
@@ -319,39 +353,64 @@ object AutoConfigBundle {
             val parsed = WireGuardParser.parse(rawConf, suggestedName = suggestedName).getOrElse { err ->
                 return Result.failure(IllegalArgumentException("Błąd profilu #${idx + 1}: ${err.message}"))
             }
-            SecureStorage.addProfile(parsed, select = importedProfiles == 0 && idx == 0)
-            importedProfiles++
+            parsedProfiles.add(parsed.copy(bundleSource = resolvedSource))
         }
 
-        bundle.vpsUri?.let { uri ->
-            val vps = VpsUriParser.parse(uri).getOrElse { err ->
+        val parsedVps = bundle.vpsUri?.let { uri ->
+            VpsUriParser.parse(uri).getOrElse { err ->
                 return Result.failure(IllegalArgumentException("Błąd URI VPS w pakiecie: ${err.message}"))
             }
-            SecureStorage.setVpsConfig(vps)
-            hasVps = true
-        }
+        } ?: defaultVpsFromNodes
 
-        bundle.defaultDoh?.let { SecureStorage.setDohProvider(it) }
-        bundle.defaultMtu?.let { SecureStorage.setMtu(it) }
-
+        val hasVps = parsedVps != null
         val targetMode = bundle.defaultMode ?: when {
             bundle.vpsNodes.isNotEmpty() -> MaskingMode.CHAINING
-            hasVps && importedProfiles > 0 -> MaskingMode.CHAINING
+            hasVps && parsedProfiles.isNotEmpty() -> MaskingMode.CHAINING
             hasVps -> MaskingMode.VLESS_REALITY
             else -> MaskingMode.AMNEZIA_WG
         }
-        SecureStorage.setMaskingMode(targetMode)
 
         val parts = mutableListOf<String>()
         if (bundle.vpsNodes.isNotEmpty()) {
             parts.add("${bundle.vpsNodes.size} krajów (Server Chaining)")
         } else {
-            if (importedProfiles > 0) parts.add("$importedProfiles prof.")
+            if (parsedProfiles.isNotEmpty()) parts.add("${parsedProfiles.size} prof.")
             if (hasVps) parts.add("VPS")
         }
         val summary = "Auto-konfiguracja (${bundle.name}): ${parts.joinToString(" + ")} • tryb ${targetMode.shortLabel}"
-        MemoryLogStore.info(summary)
-        return Result.success(summary)
+
+        return Result.success(
+            ValidatedBundle(
+                bundleSource = resolvedSource,
+                profiles = parsedProfiles,
+                vpsConfig = parsedVps,
+                dohProvider = bundle.defaultDoh,
+                mtu = bundle.defaultMtu,
+                maskingMode = targetMode,
+                summary = summary,
+            ),
+        )
+    }
+
+    private fun applyBundleToStorage(
+        bundle: DecodedBundle,
+        bundleSource: String? = null,
+        accessStatusUrl: String? = null,
+        updateAccessStatusUrl: Boolean = false,
+    ): Result<String> {
+        val validated = validateBundle(bundle, bundleSource).getOrElse { return Result.failure(it) }
+        SecureStorage.applyAutoConfigBundle(
+            bundleSource = validated.bundleSource,
+            newProfiles = validated.profiles,
+            vpsConfig = validated.vpsConfig,
+            dohProvider = validated.dohProvider,
+            mtu = validated.mtu,
+            maskingMode = validated.maskingMode,
+            accessStatusUrl = accessStatusUrl,
+            updateAccessStatusUrl = updateAccessStatusUrl,
+        )
+        MemoryLogStore.info(validated.summary)
+        return Result.success(validated.summary)
     }
 
     private fun downloadPayload(httpUrl: String): Result<String> = runCatching {

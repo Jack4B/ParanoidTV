@@ -53,6 +53,11 @@ data class WireGuardProfile(
      * Server-Side Chaining (wyjście Proton/WG realizowane po stronie VPS — zero kluczy WG na urządzeniu).
      */
     val vpsExitUri: String? = null,
+    /**
+     * Opcjonalny identyfikator źródła pakietu Auto-Config — umożliwia atomową podmianę
+     * profili przy odświeżaniu tego samego pakietu bez naruszania profili z innych źródeł.
+     */
+    val bundleSource: String? = null,
 ) {
     val isServerChained: Boolean get() = !vpsExitUri.isNullOrBlank()
     val endpointDisplay: String get() = "$endpointHost:$endpointPort"

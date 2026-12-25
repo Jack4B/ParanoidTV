@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.paranoidtv.app.config.VpsUriParser
 import com.paranoidtv.app.model.DohProvider
 import com.paranoidtv.app.model.MaskingMode
 import com.paranoidtv.app.model.VpsConfig
@@ -268,19 +269,27 @@ object SecureStorage {
         }
     }
 
-    private fun normalizeBaseName(name: String): String =
-        name.trim().replace(Regex("""\s+#\d+$"""), "").trim().lowercase()
-
-    private fun isSameServerProfile(a: WireGuardProfile, b: WireGuardProfile): Boolean {
-        if (a.isServerChained || b.isServerChained) {
-            if (!a.vpsExitUri.isNullOrBlank() && a.vpsExitUri == b.vpsExitUri) return true
-            return normalizeBaseName(a.displayName) == normalizeBaseName(b.displayName) ||
-                normalizeBaseName(a.name) == normalizeBaseName(b.name)
+    internal fun isSameServerProfile(a: WireGuardProfile, b: WireGuardProfile): Boolean {
+        // Węzła VPS (Server-Side Chaining) nigdy nie łączymy z profilem WireGuard.
+        if (a.isServerChained != b.isServerChained) return false
+        if (a.isServerChained) {
+            val uriA = a.vpsExitUri?.trim().orEmpty()
+            val uriB = b.vpsExitUri?.trim().orEmpty()
+            if (uriA.isEmpty() || uriB.isEmpty()) return false
+            val parsedA = VpsUriParser.parse(uriA).getOrNull() ?: return false
+            val parsedB = VpsUriParser.parse(uriB).getOrNull() ?: return false
+            val hostA = parsedA.host.trim().removeSurrounding("[", "]")
+            val hostB = parsedB.host.trim().removeSurrounding("[", "]")
+            return parsedA.credential.trim() == parsedB.credential.trim() &&
+                hostA.equals(hostB, ignoreCase = true) &&
+                parsedA.port == parsedB.port
         }
-        if (a.publicKey.isNotBlank() && a.publicKey.trim() == b.publicKey.trim()) return true
-        if (a.endpointHost.equals(b.endpointHost, ignoreCase = true) && a.endpointPort == b.endpointPort) return true
-        if (normalizeBaseName(a.name) == normalizeBaseName(b.name)) return true
-        return false
+        // WireGuard: ten sam profil wyłącznie przy zgodnym privateKey i publicKey.
+        val privA = a.privateKey.trim()
+        val privB = b.privateKey.trim()
+        val pubA = a.publicKey.trim()
+        val pubB = b.publicKey.trim()
+        return privA.isNotEmpty() && pubA.isNotEmpty() && privA == privB && pubA == pubB
     }
 
     internal fun deduplicateProfiles(profiles: List<WireGuardProfile>): List<WireGuardProfile> {
@@ -298,6 +307,105 @@ object SecureStorage {
             }
         }
         return result
+    }
+
+    internal fun mergeBundleIntoState(
+        currentState: ParanoidSettingsState,
+        bundleSource: String,
+        newProfiles: List<WireGuardProfile>,
+        vpsConfig: VpsConfig?,
+        dohProvider: DohProvider?,
+        mtu: Int?,
+        maskingMode: MaskingMode,
+        accessStatusUrl: String?,
+        updateAccessStatusUrl: Boolean,
+    ): ParanoidSettingsState {
+        val normalizedSource = bundleSource.trim()
+        val taggedIncoming = deduplicateProfiles(
+            newProfiles.map { it.copy(bundleSource = normalizedSource) },
+        )
+
+        // Zachowaj profile z innych źródeł (ręczne i inne pakiety);
+        // profile z tego samego bundleSource podmieniamy w całości.
+        val keptExternal = currentState.profiles.filter { existing ->
+            existing.bundleSource != normalizedSource &&
+                taggedIncoming.none { incoming -> isSameServerProfile(existing, incoming) }
+        }
+
+        // Zachowaj stabilne ID, jeśli nowy profil odpowiada istniejącemu z tego samego źródła lub sprzed migracji.
+        val resolvedIncoming = taggedIncoming.map { incoming ->
+            val match = currentState.profiles.firstOrNull { isSameServerProfile(it, incoming) }
+            if (match != null) incoming.copy(id = match.id) else incoming
+        }
+
+        val mergedProfiles = keptExternal + resolvedIncoming
+        val nextSelected = resolvedIncoming.firstOrNull()?.id
+            ?: currentState.selectedProfileId?.takeIf { id -> mergedProfiles.any { it.id == id } }
+            ?: mergedProfiles.firstOrNull()?.id
+
+        val nextVps = vpsConfig ?: currentState.vpsConfig
+        val nextDoh = dohProvider ?: currentState.dohProvider
+        val nextMtu = mtu?.coerceIn(1200, 1500) ?: currentState.mtu
+        val nextStatusUrl = if (updateAccessStatusUrl) {
+            accessStatusUrl?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            currentState.accessStatusUrl
+        }
+
+        return currentState.copy(
+            profiles = mergedProfiles,
+            selectedProfileId = nextSelected,
+            vpsConfig = nextVps,
+            dohProvider = nextDoh,
+            mtu = nextMtu,
+            maskingMode = maskingMode,
+            accessStatusUrl = nextStatusUrl,
+        )
+    }
+
+    /**
+     * Atomowo zapisuje cały zwalidowany pakiet Auto-Config w jednej operacji stanu i zapisu,
+     * podmieniając wyłącznie profile pochodzące z tego samego [bundleSource].
+     */
+    fun applyAutoConfigBundle(
+        bundleSource: String,
+        newProfiles: List<WireGuardProfile>,
+        vpsConfig: VpsConfig?,
+        dohProvider: DohProvider?,
+        mtu: Int?,
+        maskingMode: MaskingMode,
+        accessStatusUrl: String? = null,
+        updateAccessStatusUrl: Boolean = false,
+    ) {
+        var nextSnapshot: ParanoidSettingsState? = null
+        commit(
+            updateState = { prev ->
+                mergeBundleIntoState(
+                    currentState = prev,
+                    bundleSource = bundleSource,
+                    newProfiles = newProfiles,
+                    vpsConfig = vpsConfig,
+                    dohProvider = dohProvider,
+                    mtu = mtu,
+                    maskingMode = maskingMode,
+                    accessStatusUrl = accessStatusUrl,
+                    updateAccessStatusUrl = updateAccessStatusUrl,
+                ).also { nextSnapshot = it }
+            },
+        ) {
+            val snap = nextSnapshot ?: return@commit
+            putString(KEY_PROFILES, json.encodeToString(snap.profiles))
+            if (snap.selectedProfileId != null) putString(KEY_SELECTED_PROFILE, snap.selectedProfileId)
+            else remove(KEY_SELECTED_PROFILE)
+            if (snap.vpsConfig != null) putString(KEY_VPS_CONFIG, json.encodeToString(snap.vpsConfig))
+            putString(KEY_DOH_PROVIDER, snap.dohProvider.id)
+            putInt(KEY_MTU, snap.mtu)
+            putString(KEY_MASKING_MODE, snap.maskingMode.id)
+            if (updateAccessStatusUrl) {
+                if (snap.accessStatusUrl != null) putString(KEY_ACCESS_STATUS_URL, snap.accessStatusUrl)
+                else remove(KEY_ACCESS_STATUS_URL)
+            }
+        }
     }
 
     /**
