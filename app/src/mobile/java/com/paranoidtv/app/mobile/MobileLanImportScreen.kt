@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.paranoidtv.app.transfer.ConfigImporter
 import com.paranoidtv.app.transfer.LanImportServer
 import com.paranoidtv.app.transfer.QrBitmapGenerator
+import com.paranoidtv.app.vpn.KillSwitchPolicy
 import com.paranoidtv.app.vpn.ParanoidVpnService
 import com.paranoidtv.app.vpn.TunnelStateHolder
 import com.paranoidtv.app.vpn.TunnelStatus
@@ -84,26 +85,38 @@ fun MobileLanImportScreen(
     val remainingSeconds by server.remainingSeconds.collectAsState()
     val expired by server.expired.collectAsState()
 
-    LaunchedEffect(Unit) {
-        val status = TunnelStateHolder.current.status
-        if (status == TunnelStatus.STARTED || status == TunnelStatus.KILL_SWITCH_BLOCKED) {
-            ParanoidVpnService.stop(context)
-        }
-    }
+    val initialProtectionStatus = remember { TunnelStateHolder.current.status }
+    val needsPauseConsent = remember { KillSwitchPolicy.requiresQrPauseConsent(initialProtectionStatus) }
+    var pauseConsentGranted by remember { mutableStateOf(!needsPauseConsent) }
+    var pausedByQr by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, pauseConsentGranted) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> server.start()
+                Lifecycle.Event.ON_START -> if (pauseConsentGranted) server.start()
                 Lifecycle.Event.ON_STOP -> server.stop()
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        if (pauseConsentGranted) {
+            server.start()
+        }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             server.stop()
+        }
+    }
+
+    // Po każdym wyjściu z ekranu QR przywróć poprzedni stan ochrony (tunel lub blokujący Kill Switch)
+    DisposableEffect(Unit) {
+        onDispose {
+            when (KillSwitchPolicy.qrRestoreAction(initialProtectionStatus, pausedByQr)) {
+                KillSwitchPolicy.QrRestoreAction.RESTART_TUNNEL -> ParanoidVpnService.start(context)
+                KillSwitchPolicy.QrRestoreAction.RESTORE_KILL_SWITCH_BLACKHOLE -> ParanoidVpnService.engageKillSwitch(context)
+                KillSwitchPolicy.QrRestoreAction.NONE -> {}
+            }
         }
     }
 
@@ -156,6 +169,62 @@ fun MobileLanImportScreen(
             contentAlignment = Alignment.Center,
         ) {
             when {
+                !pauseConsentGranted -> {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MobilePalette.BgSurface)
+                            .border(1.dp, MobilePalette.AmberBorder, RoundedCornerShape(16.dp))
+                            .padding(20.dp),
+                    ) {
+                        Text(
+                            text = "Tymczasowe wstrzymanie VPN / Kill Switch",
+                            color = MobilePalette.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "Import QR wymaga połączenia po lokalnym Wi-Fi. Wyłączenie ochrony będzie tymczasowe — po wyjściu z tego ekranu VPN / Kill Switch zostanie automatycznie przywrócony.",
+                            color = MobilePalette.TextSecondary,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Button(
+                                onClick = onBack,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MobilePalette.BgSurfaceElevated,
+                                    contentColor = MobilePalette.TextPrimary,
+                                ),
+                            ) {
+                                Text("Anuluj", fontWeight = FontWeight.SemiBold)
+                            }
+                            Button(
+                                onClick = {
+                                    pausedByQr = true
+                                    pauseConsentGranted = true
+                                    ParanoidVpnService.pauseTemporarily(context)
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MobilePalette.Amber,
+                                    contentColor = MobilePalette.IvoryCtaText,
+                                ),
+                            ) {
+                                Text("Wstrzymaj", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 importedMessage != null -> {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MobilePalette.Emerald, modifier = Modifier.size(64.dp))

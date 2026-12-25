@@ -252,8 +252,8 @@ fun MobileSettingsScreen(
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 MobileToggleItem(
                     icon = Icons.Rounded.Shield,
-                    title = "Twardy Kill Switch",
-                    subtitle = "Blokuje sieć przy zerwaniu VPN (zero wycieków IP)",
+                    title = "Kill Switch (aplikacja)",
+                    subtitle = "Blokuje sieć po zerwaniu tunelu. Pełną ochronę przy ubiciu procesu daje tylko systemowe Always-on VPN z blokadą.",
                     checked = settings.killSwitchEnabled,
                     onCheckedChange = {
                         SecureStorage.setKillSwitch(it)

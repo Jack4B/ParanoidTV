@@ -146,8 +146,8 @@ fun SettingsScreen(
                 SettingsToggleRow(
                     modifier = Modifier.focusRequester(firstSettingFocus),
                     icon = Icons.Default.Shield,
-                    title = "Kill Switch",
-                    subtitle = "Blokuj ruch internetowy gdy VPN jest rozłączony lub zerwany",
+                    title = "Kill Switch (aplikacja)",
+                    subtitle = "Blokuje ruch po zerwaniu tunelu. Pełną ochronę przy ubiciu procesu daje tylko systemowe Always-on VPN z blokadą.",
                     checked = settings.killSwitchEnabled,
                     onToggle = {
                         SecureStorage.setKillSwitch(!settings.killSwitchEnabled)

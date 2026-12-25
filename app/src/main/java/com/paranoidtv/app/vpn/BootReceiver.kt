@@ -34,8 +34,19 @@ class BootReceiver : BroadcastReceiver() {
                     delay(1000)
                     waitedMs += 1000
                 }
-                if (hasNetwork(context)) {
-                    MemoryLogStore.info("Auto-połączenie przy starcie systemu")
+                val networkReady = hasNetwork(context)
+                val action = KillSwitchPolicy.bootAction(
+                    autoConnectOnBoot = settings.autoConnectOnBoot,
+                    startedByUser = SecureStorage.startedByUser,
+                    killSwitchEnabled = settings.killSwitchEnabled,
+                    hasNetwork = networkReady,
+                )
+                if (action == KillSwitchPolicy.BootAction.START_VPN_SERVICE) {
+                    if (networkReady) {
+                        MemoryLogStore.info("Auto-połączenie przy starcie systemu")
+                    } else {
+                        MemoryLogStore.warn("Start systemu bez sieci przy aktywnym Kill Switch — uruchamiam usługę ochrony VPN")
+                    }
                     ParanoidVpnService.start(context)
                 }
             } finally {

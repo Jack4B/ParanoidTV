@@ -82,6 +82,22 @@ class ParanoidVpnService :
                 START_NOT_STICKY
             }
 
+            ACTION_PAUSE_TEMPORARY -> {
+                serviceScope.launch { stopTunnel(userInitiated = false) }
+                START_NOT_STICKY
+            }
+
+            ACTION_ENGAGE_KILL_SWITCH -> {
+                promoteToForeground(getString(R.string.status_kill_switch_blocked))
+                serviceScope.launch {
+                    lifecycleMutex.withLock {
+                        closeCoreLocked()
+                        failStart("Przywrócono blokadę Kill Switch.", allowKillSwitchBlackhole = true)
+                    }
+                }
+                START_STICKY
+            }
+
             ACTION_RELOAD -> {
                 serviceScope.launch { reloadTunnel() }
                 START_STICKY
@@ -230,6 +246,7 @@ class ParanoidVpnService :
 
     private suspend fun startTunnel() = lifecycleMutex.withLock {
         stopping = false
+        SecureStorage.startedByUser = true
         val settings = SecureStorage.current
         val profile = settings.activeProfile
 
@@ -404,7 +421,8 @@ class ParanoidVpnService :
     }
 
     private fun failStart(reason: String, allowKillSwitchBlackhole: Boolean) {
-        SecureStorage.startedByUser = false
+        // Nie kasuj startedByUser przy błędzie startu — restart procesu przez system musi móc wznowić
+        // tunel lub ponownie założyć blokujący TUN Kill Switch.
         if (allowKillSwitchBlackhole && engageKillSwitchBlackhole()) {
             promoteToForeground(getString(R.string.status_kill_switch_blocked))
             TunnelStateHolder.update {
@@ -615,6 +633,8 @@ class ParanoidVpnService :
 
         const val ACTION_START = "com.paranoidtv.app.ACTION_START"
         const val ACTION_STOP = "com.paranoidtv.app.ACTION_STOP"
+        const val ACTION_PAUSE_TEMPORARY = "com.paranoidtv.app.ACTION_PAUSE_TEMPORARY"
+        const val ACTION_ENGAGE_KILL_SWITCH = "com.paranoidtv.app.ACTION_ENGAGE_KILL_SWITCH"
         const val ACTION_RELOAD = "com.paranoidtv.app.ACTION_RELOAD"
         const val ACTION_PING = "com.paranoidtv.app.ACTION_PING"
         const val ACTION_RELEASE_KILL_SWITCH = "com.paranoidtv.app.ACTION_RELEASE_KILL_SWITCH"
@@ -627,6 +647,16 @@ class ParanoidVpnService :
         fun stop(context: Context) {
             val intent = Intent(context, ParanoidVpnService::class.java).setAction(ACTION_STOP)
             context.startService(intent)
+        }
+
+        fun pauseTemporarily(context: Context) {
+            val intent = Intent(context, ParanoidVpnService::class.java).setAction(ACTION_PAUSE_TEMPORARY)
+            context.startService(intent)
+        }
+
+        fun engageKillSwitch(context: Context) {
+            val intent = Intent(context, ParanoidVpnService::class.java).setAction(ACTION_ENGAGE_KILL_SWITCH)
+            ContextCompat.startForegroundService(context, intent)
         }
 
         fun releaseKillSwitch(context: Context) {

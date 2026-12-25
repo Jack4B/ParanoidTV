@@ -56,6 +56,7 @@ import com.paranoidtv.app.ui.components.ParanoidBrandLogo
 import com.paranoidtv.app.ui.components.ParanoidFocusableCard
 import com.paranoidtv.app.ui.components.ParanoidPrimaryButton
 import com.paranoidtv.app.ui.theme.ParanoidPalette
+import com.paranoidtv.app.vpn.KillSwitchPolicy
 import com.paranoidtv.app.vpn.ParanoidVpnService
 import com.paranoidtv.app.vpn.TunnelStateHolder
 import com.paranoidtv.app.vpn.TunnelStatus
@@ -86,27 +87,38 @@ fun LanImportScreen(
     val remainingSeconds by server.remainingSeconds.collectAsState()
     val expired by server.expired.collectAsState()
 
-    // Pause active Kill Switch / VPN temporarily so phone on local LAN can reach TV cleanly
-    LaunchedEffect(Unit) {
-        val status = TunnelStateHolder.current.status
-        if (status == TunnelStatus.STARTED || status == TunnelStatus.KILL_SWITCH_BLOCKED) {
-            ParanoidVpnService.stop(context)
-        }
-    }
+    val initialProtectionStatus = remember { TunnelStateHolder.current.status }
+    val needsPauseConsent = remember { KillSwitchPolicy.requiresQrPauseConsent(initialProtectionStatus) }
+    var pauseConsentGranted by remember { mutableStateOf(!needsPauseConsent) }
+    var pausedByQr by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, pauseConsentGranted) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> server.start()
+                Lifecycle.Event.ON_START -> if (pauseConsentGranted) server.start()
                 Lifecycle.Event.ON_STOP -> server.stop()
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        if (pauseConsentGranted) {
+            server.start()
+        }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             server.stop()
+        }
+    }
+
+    // Po każdym wyjściu z ekranu QR przywróć poprzedni stan ochrony (tunel lub blokujący Kill Switch)
+    DisposableEffect(Unit) {
+        onDispose {
+            when (KillSwitchPolicy.qrRestoreAction(initialProtectionStatus, pausedByQr)) {
+                KillSwitchPolicy.QrRestoreAction.RESTART_TUNNEL -> ParanoidVpnService.start(context)
+                KillSwitchPolicy.QrRestoreAction.RESTORE_KILL_SWITCH_BLACKHOLE -> ParanoidVpnService.engageKillSwitch(context)
+                KillSwitchPolicy.QrRestoreAction.NONE -> {}
+            }
         }
     }
 
@@ -165,6 +177,56 @@ fun LanImportScreen(
             contentAlignment = Alignment.Center,
         ) {
             when {
+                !pauseConsentGranted -> {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(ParanoidPalette.SurfaceCard)
+                            .border(1.dp, ParanoidPalette.StatusWarn.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                            .padding(28.dp),
+                    ) {
+                        Text(
+                            text = "Tymczasowe wstrzymanie ochrony VPN / Kill Switch",
+                            color = ParanoidPalette.TextPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Aby telefon w sieci Wi-Fi mógł przesłać konfigurację przez QR, trzeba chwilowo wyłączyć aktywny VPN / Kill Switch. Po wyjściu z tego ekranu poprzednia ochrona zostanie automatycznie przywrócona.",
+                            color = ParanoidPalette.TextSecondary,
+                            fontSize = 15.sp,
+                            lineHeight = 22.sp,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            ParanoidFocusableCard(
+                                onClick = onBack,
+                                modifier = Modifier.focusRequester(actionFocus),
+                                containerColor = ParanoidPalette.SurfaceCardElevated,
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Text(
+                                    text = "Anuluj",
+                                    color = ParanoidPalette.TextPrimary,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                                )
+                            }
+                            ParanoidPrimaryButton(
+                                onClick = {
+                                    pausedByQr = true
+                                    pauseConsentGranted = true
+                                    ParanoidVpnService.pauseTemporarily(context)
+                                },
+                            ) {
+                                Text("Wstrzymaj na czas QR", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
                 importedMessage != null -> {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
