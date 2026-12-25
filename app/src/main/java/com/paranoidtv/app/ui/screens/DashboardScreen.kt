@@ -88,8 +88,8 @@ fun DashboardScreen(
     val hasProfileOrVps = activeProfile != null || (settings.maskingMode.requiresVps && settings.vpsConfig != null)
 
     val scope = rememberCoroutineScope()
-    var accessStatus by remember { mutableStateOf<AccessStatusChecker.AccessStatus?>(null) }
-    var checkingAccessStatus by remember { mutableStateOf(false) }
+    var accessStatus by remember(settings.accessStatusUrl) { mutableStateOf<AccessStatusChecker.AccessStatus?>(null) }
+    var checkingAccessStatus by remember(settings.accessStatusUrl) { mutableStateOf(false) }
 
     // Automatyczne sprawdzenie statusu WYŁĄCZNIE przez aktywny tunel VPN (STARTED)
     LaunchedEffect(settings.accessStatusUrl, tunnel.status) {

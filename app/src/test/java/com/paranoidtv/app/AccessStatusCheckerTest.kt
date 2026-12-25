@@ -116,4 +116,54 @@ class AccessStatusCheckerTest {
         assertNull(SecureStorage.withUpdatedVpsConfig(initial, customVps).accessStatusUrl)
         assertNull(SecureStorage.withUpdatedVpsConfig(initial, null).accessStatusUrl)
     }
+
+    @Test
+    fun bundleWithoutStatusUrlThatChangesVpsClearsOldAccessStatusUrl() {
+        val oldVps = VpsConfig(
+            protocol = VpsProtocol.VLESS_REALITY,
+            label = "Old VPS",
+            host = "203.0.113.10",
+            port = 443,
+            credential = "11111111-1111-1111-1111-111111111111",
+        )
+        val newVps = VpsConfig(
+            protocol = VpsProtocol.VLESS_REALITY,
+            label = "New VPS",
+            host = "198.51.100.20",
+            port = 443,
+            credential = "22222222-2222-2222-2222-222222222222",
+        )
+        val initial = ParanoidSettingsState(
+            vpsConfig = oldVps,
+            accessStatusUrl = "http://203.0.113.10:8443/status/0123456789abcdef.json",
+        )
+
+        // Import pakietu bez statusUrl, który zmienia VPS -> musi wyczyścić accessStatusUrl
+        val merged = SecureStorage.mergeBundleIntoState(
+            currentState = initial,
+            bundleSource = "id:new-bundle",
+            newProfiles = emptyList(),
+            vpsConfig = newVps,
+            dohProvider = null,
+            mtu = null,
+            maskingMode = com.paranoidtv.app.model.MaskingMode.VLESS_REALITY,
+            accessStatusUrl = null,
+            updateAccessStatusUrl = false,
+        )
+        assertNull(merged.accessStatusUrl)
+
+        // Import pakietu bez statusUrl, który NIE zmienia VPS (np. same profile WG) -> zachowuje accessStatusUrl
+        val unchangedVps = SecureStorage.mergeBundleIntoState(
+            currentState = initial,
+            bundleSource = "id:wg-only",
+            newProfiles = emptyList(),
+            vpsConfig = null,
+            dohProvider = null,
+            mtu = null,
+            maskingMode = com.paranoidtv.app.model.MaskingMode.AMNEZIA_WG,
+            accessStatusUrl = null,
+            updateAccessStatusUrl = false,
+        )
+        assertEquals(initial.accessStatusUrl, unchangedVps.accessStatusUrl)
+    }
 }

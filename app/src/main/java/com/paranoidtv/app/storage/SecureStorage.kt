@@ -488,15 +488,16 @@ object SecureStorage {
             ?: mergedProfiles.firstOrNull()?.id
 
         val nextVps = vpsConfig ?: currentState.vpsConfig
+        val vpsChanged = vpsConfig != null && vpsConfig != currentState.vpsConfig
         val nextDoh = dohProvider ?: currentState.dohProvider
         // default_mtu z pakietu NIE może nadpisywać ręcznego manualMtu użytkownika.
         val nextBundleDefaultMtu = mtu?.coerceIn(1200, 1500)
         val nextManualMtu = currentState.manualMtu
         val nextMtu = nextManualMtu ?: nextBundleDefaultMtu ?: ParanoidConfigBuilder.DEFAULT_MTU
-        val nextStatusUrl = if (updateAccessStatusUrl) {
-            accessStatusUrl?.trim()?.takeIf { it.isNotEmpty() }
-        } else {
-            currentState.accessStatusUrl
+        val nextStatusUrl = when {
+            updateAccessStatusUrl -> accessStatusUrl?.trim()?.takeIf { it.isNotEmpty() }
+            vpsChanged -> null
+            else -> currentState.accessStatusUrl
         }
 
         return currentState.copy(
@@ -540,7 +541,7 @@ object SecureStorage {
                     updateAccessStatusUrl = updateAccessStatusUrl,
                 )
             },
-        ) { _, snap ->
+        ) { prev, snap ->
             putString(KEY_PROFILES, json.encodeToString(snap.profiles))
             if (snap.selectedProfileId != null) putString(KEY_SELECTED_PROFILE, snap.selectedProfileId)
             else remove(KEY_SELECTED_PROFILE)
@@ -552,7 +553,7 @@ object SecureStorage {
                 remove(KEY_BUNDLE_DEFAULT_MTU)
             }
             putString(KEY_MASKING_MODE, snap.maskingMode.id)
-            if (updateAccessStatusUrl) {
+            if (updateAccessStatusUrl || snap.accessStatusUrl != prev.accessStatusUrl) {
                 if (snap.accessStatusUrl != null) putString(KEY_ACCESS_STATUS_URL, snap.accessStatusUrl)
                 else remove(KEY_ACCESS_STATUS_URL)
             }

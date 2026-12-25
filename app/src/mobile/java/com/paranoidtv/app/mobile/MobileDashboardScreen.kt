@@ -111,8 +111,8 @@ fun MobileDashboardScreen(
     var showDiagDialog by remember { mutableStateOf(false) }
     var diagRunning by remember { mutableStateOf(false) }
     var diagReport by remember { mutableStateOf<TunnelDiagnostics.Report?>(null) }
-    var accessStatus by remember { mutableStateOf<AccessStatusChecker.AccessStatus?>(null) }
-    var checkingAccessStatus by remember { mutableStateOf(false) }
+    var accessStatus by remember(settings.accessStatusUrl) { mutableStateOf<AccessStatusChecker.AccessStatus?>(null) }
+    var checkingAccessStatus by remember(settings.accessStatusUrl) { mutableStateOf(false) }
 
     // Automatyczne sprawdzenie statusu WYŁĄCZNIE przez aktywny tunel VPN (STARTED)
     LaunchedEffect(settings.accessStatusUrl, tunnel.status) {
