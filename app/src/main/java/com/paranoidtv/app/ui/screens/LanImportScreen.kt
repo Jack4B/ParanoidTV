@@ -58,6 +58,7 @@ import com.paranoidtv.app.ui.components.ParanoidPrimaryButton
 import com.paranoidtv.app.ui.theme.ParanoidPalette
 import com.paranoidtv.app.vpn.KillSwitchPolicy
 import com.paranoidtv.app.vpn.ParanoidVpnService
+import com.paranoidtv.app.vpn.QrPauseStore
 import com.paranoidtv.app.vpn.TunnelStateHolder
 import com.paranoidtv.app.vpn.TunnelStatus
 import kotlinx.coroutines.Dispatchers
@@ -87,17 +88,35 @@ fun LanImportScreen(
     val remainingSeconds by server.remainingSeconds.collectAsState()
     val expired by server.expired.collectAsState()
 
-    val initialProtectionStatus = remember { TunnelStateHolder.current.status }
-    val needsPauseConsent = remember { KillSwitchPolicy.requiresQrPauseConsent(initialProtectionStatus) }
-    var pauseConsentGranted by remember { mutableStateOf(!needsPauseConsent) }
-    var pausedByQr by remember { mutableStateOf(false) }
+    val qrSession = remember {
+        KillSwitchPolicy.QrProtectionSession(
+            initialStatus = TunnelStateHolder.current.status,
+            persistPending = { status -> QrPauseStore.savePendingRestore(context, status) },
+        )
+    }
+    var pauseConsentGranted by remember { mutableStateOf(qrSession.consentGranted) }
+
+    fun applyRestore(action: KillSwitchPolicy.QrRestoreAction) {
+        when (action) {
+            KillSwitchPolicy.QrRestoreAction.RESTART_TUNNEL -> ParanoidVpnService.start(context)
+            KillSwitchPolicy.QrRestoreAction.RESTORE_KILL_SWITCH_BLACKHOLE -> ParanoidVpnService.engageKillSwitch(context)
+            KillSwitchPolicy.QrRestoreAction.NONE -> {}
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, pauseConsentGranted) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> if (pauseConsentGranted) server.start()
-                Lifecycle.Event.ON_STOP -> server.stop()
+                Lifecycle.Event.ON_STOP -> {
+                    server.stop()
+                    val restore = qrSession.onHostStop()
+                    if (restore != KillSwitchPolicy.QrRestoreAction.NONE) {
+                        pauseConsentGranted = false
+                        applyRestore(restore)
+                    }
+                }
                 else -> {}
             }
         }
@@ -111,14 +130,21 @@ fun LanImportScreen(
         }
     }
 
-    // Po każdym wyjściu z ekranu QR przywróć poprzedni stan ochrony (tunel lub blokujący Kill Switch)
+    // Po wygaśnięciu 60 s natychmiast przywróć poprzednią ochronę (dokładnie raz) i wymagaj ponownej zgody.
+    LaunchedEffect(expired) {
+        if (expired) {
+            val restore = qrSession.onServerExpired()
+            if (restore != KillSwitchPolicy.QrRestoreAction.NONE) {
+                pauseConsentGranted = false
+                applyRestore(restore)
+            }
+        }
+    }
+
+    // Po każdym wyjściu z ekranu QR przywróć poprzedni stan ochrony (dokładnie raz).
     DisposableEffect(Unit) {
         onDispose {
-            when (KillSwitchPolicy.qrRestoreAction(initialProtectionStatus, pausedByQr)) {
-                KillSwitchPolicy.QrRestoreAction.RESTART_TUNNEL -> ParanoidVpnService.start(context)
-                KillSwitchPolicy.QrRestoreAction.RESTORE_KILL_SWITCH_BLACKHOLE -> ParanoidVpnService.engageKillSwitch(context)
-                KillSwitchPolicy.QrRestoreAction.NONE -> {}
-            }
+            applyRestore(qrSession.onDispose())
         }
     }
 
@@ -216,9 +242,13 @@ fun LanImportScreen(
                             }
                             ParanoidPrimaryButton(
                                 onClick = {
-                                    pausedByQr = true
+                                    val liveStatus = TunnelStateHolder.current.status
+                                    qrSession.grantPause(liveStatus)
                                     pauseConsentGranted = true
-                                    ParanoidVpnService.pauseTemporarily(context)
+                                    if (KillSwitchPolicy.requiresQrPauseConsent(liveStatus)) {
+                                        ParanoidVpnService.pauseTemporarily(context)
+                                    }
+                                    server.extendWindow()
                                 },
                             ) {
                                 Text("Wstrzymaj na czas QR", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

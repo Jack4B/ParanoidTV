@@ -1,5 +1,8 @@
 package com.paranoidtv.app.vpn
 
+import android.content.Context
+import android.content.SharedPreferences
+
 /**
  * Czyste reguły polityki Kill Switch (testowalne bezpośrednio na JVM).
  */
@@ -48,4 +51,102 @@ object KillSwitchPolicy {
             else -> QrRestoreAction.NONE
         }
     }
+
+    /**
+     * Chroni przed wyścigiem w `ParanoidVpnService`: starszy `stopTunnel` / `failStart`
+     * NIE może zatrzymać usługi, jeśli w międzyczasie nadeszła nowsza komenda
+     * (np. `ACTION_START` lub `ACTION_ENGAGE_KILL_SWITCH`).
+     */
+    fun shouldStopServiceAfterStop(stopSeq: Long, latestCommandSeq: Long): Boolean =
+        stopSeq == latestCommandSeq
+
+    /**
+     * Maszyna stanów sesji pauzy VPN/Kill Switch dla ekranu QR (TV i Mobile):
+     * - Przywraca ochronę dokładnie raz (przy `ON_STOP`, po wygaśnięciu 60 s lub w `onDispose`).
+     * - Po przywróceniu w `ON_STOP` lub po wygaśnięciu wymaga ponownej zgody użytkownika.
+     * - Zapisuje stan pauzy w trwałym magazynie, dzięki czemu po ubiciu procesu w trakcie pauzy
+     *   ochrona zostanie przywrócona przy kolejnym starcie aplikacji lub usługi.
+     */
+    class QrProtectionSession(
+        initialStatus: TunnelStatus,
+        private val persistPending: (TunnelStatus?) -> Unit = {},
+    ) {
+        private var pausedStatus: TunnelStatus? = null
+        var consentGranted: Boolean = !requiresQrPauseConsent(initialStatus)
+            private set
+
+        val isPausedByQr: Boolean get() = pausedStatus != null
+
+        fun grantPause(currentStatus: TunnelStatus) {
+            consentGranted = true
+            if (requiresQrPauseConsent(currentStatus)) {
+                pausedStatus = currentStatus
+                persistPending(currentStatus)
+            }
+        }
+
+        fun onHostStop(): QrRestoreAction {
+            val action = consumeRestoreOnce()
+            if (action != QrRestoreAction.NONE) {
+                consentGranted = false
+            }
+            return action
+        }
+
+        fun onServerExpired(): QrRestoreAction {
+            val action = consumeRestoreOnce()
+            if (action != QrRestoreAction.NONE) {
+                consentGranted = false
+            }
+            return action
+        }
+
+        fun onDispose(): QrRestoreAction = consumeRestoreOnce()
+
+        fun consumeRestoreOnce(): QrRestoreAction {
+            val prev = pausedStatus ?: return QrRestoreAction.NONE
+            pausedStatus = null
+            persistPending(null)
+            return qrRestoreAction(prev, wasPausedByQr = true)
+        }
+    }
 }
+
+/**
+ * Lekki, nieszyfrowany magazyn flagi pauzy QR (nie zawiera żadnych sekretów) —
+ * pozwala przywrócić VPN / Kill Switch po ubiciu procesu w trakcie aktywnej pauzy QR.
+ */
+object QrPauseStore {
+    private const val PREFS_NAME = "paranoidtv_qr_pause_state"
+    private const val KEY_PENDING_RESTORE = "pending_qr_restore_status"
+
+    private fun prefs(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun savePendingRestore(context: Context, status: TunnelStatus?) {
+        savePendingRestore(prefs(context), status)
+    }
+
+    internal fun savePendingRestore(prefs: SharedPreferences, status: TunnelStatus?) {
+        val serialized = when (status) {
+            TunnelStatus.STARTED -> TunnelStatus.STARTED.name
+            TunnelStatus.KILL_SWITCH_BLOCKED -> TunnelStatus.KILL_SWITCH_BLOCKED.name
+            else -> null
+        }
+        prefs.edit().apply {
+            if (serialized != null) putString(KEY_PENDING_RESTORE, serialized)
+            else remove(KEY_PENDING_RESTORE)
+        }.commit()
+    }
+
+    fun consumePendingRestoreAction(context: Context): KillSwitchPolicy.QrRestoreAction =
+        consumePendingRestoreAction(prefs(context))
+
+    internal fun consumePendingRestoreAction(prefs: SharedPreferences): KillSwitchPolicy.QrRestoreAction {
+        val raw = prefs.getString(KEY_PENDING_RESTORE, null) ?: return KillSwitchPolicy.QrRestoreAction.NONE
+        prefs.edit().remove(KEY_PENDING_RESTORE).commit()
+        val prev = runCatching { TunnelStatus.valueOf(raw) }.getOrNull() ?: return KillSwitchPolicy.QrRestoreAction.NONE
+        return KillSwitchPolicy.qrRestoreAction(prev, wasPausedByQr = true)
+    }
+}
+

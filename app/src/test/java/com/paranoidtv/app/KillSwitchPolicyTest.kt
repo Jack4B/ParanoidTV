@@ -1,6 +1,8 @@
 package com.paranoidtv.app
 
+import com.paranoidtv.app.storage.InMemorySharedPreferences
 import com.paranoidtv.app.vpn.KillSwitchPolicy
+import com.paranoidtv.app.vpn.QrPauseStore
 import com.paranoidtv.app.vpn.TunnelStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,5 +85,56 @@ class KillSwitchPolicyTest {
             KillSwitchPolicy.QrRestoreAction.NONE,
             KillSwitchPolicy.qrRestoreAction(TunnelStatus.STARTED, wasPausedByQr = false),
         )
+    }
+
+    @Test
+    fun qrSessionRestoresExactlyOnceOnStopOrExpiryAndRequiresReconsent() {
+        val prefs = InMemorySharedPreferences()
+        val session = KillSwitchPolicy.QrProtectionSession(
+            initialStatus = TunnelStatus.STARTED,
+            persistPending = { QrPauseStore.savePendingRestore(prefs, it) },
+        )
+        assertFalse(session.consentGranted)
+
+        session.grantPause(TunnelStatus.STARTED)
+        assertTrue(session.consentGranted)
+        assertTrue(session.isPausedByQr)
+
+        // ON_STOP przywraca tunel dokładnie raz i cofa zgodę przed powrotem na ekran QR
+        assertEquals(KillSwitchPolicy.QrRestoreAction.RESTART_TUNNEL, session.onHostStop())
+        assertFalse(session.consentGranted)
+        assertFalse(session.isPausedByQr)
+        // Kolejne wywołania (expiry + onDispose) nie mogą przywrócić drugi raz
+        assertEquals(KillSwitchPolicy.QrRestoreAction.NONE, session.onServerExpired())
+        assertEquals(KillSwitchPolicy.QrRestoreAction.NONE, session.onDispose())
+        assertEquals(KillSwitchPolicy.QrRestoreAction.NONE, QrPauseStore.consumePendingRestoreAction(prefs))
+
+        // Po ponownej zgodzie z Kill Switch wygaśnięcie 60 s przywraca blokadę dokładnie raz i cofa zgodę
+        session.grantPause(TunnelStatus.KILL_SWITCH_BLOCKED)
+        assertTrue(session.consentGranted)
+        assertEquals(KillSwitchPolicy.QrRestoreAction.RESTORE_KILL_SWITCH_BLACKHOLE, session.onServerExpired())
+        assertFalse(session.consentGranted)
+        assertEquals(KillSwitchPolicy.QrRestoreAction.NONE, session.onDispose())
+    }
+
+    @Test
+    fun qrPauseStoreRecoversProtectionOnceAfterProcessKill() {
+        val prefs = InMemorySharedPreferences()
+        QrPauseStore.savePendingRestore(prefs, TunnelStatus.STARTED)
+        assertEquals(KillSwitchPolicy.QrRestoreAction.RESTART_TUNNEL, QrPauseStore.consumePendingRestoreAction(prefs))
+        assertEquals(KillSwitchPolicy.QrRestoreAction.NONE, QrPauseStore.consumePendingRestoreAction(prefs))
+
+        QrPauseStore.savePendingRestore(prefs, TunnelStatus.KILL_SWITCH_BLOCKED)
+        assertEquals(
+            KillSwitchPolicy.QrRestoreAction.RESTORE_KILL_SWITCH_BLACKHOLE,
+            QrPauseStore.consumePendingRestoreAction(prefs),
+        )
+        assertEquals(KillSwitchPolicy.QrRestoreAction.NONE, QrPauseStore.consumePendingRestoreAction(prefs))
+    }
+
+    @Test
+    fun staleStopCommandDoesNotKillServiceWhenNewerStartArrived() {
+        assertTrue(KillSwitchPolicy.shouldStopServiceAfterStop(stopSeq = 5L, latestCommandSeq = 5L))
+        assertFalse(KillSwitchPolicy.shouldStopServiceAfterStop(stopSeq = 5L, latestCommandSeq = 6L))
     }
 }
