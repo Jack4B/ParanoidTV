@@ -29,6 +29,7 @@ DEFAULT_KEY_FILE="${DEFAULT_KEY_FILE:-/root/mysterium.key}"
 CHECK_SCRIPT="/usr/local/bin/paranoid-mysterium-check.sh"
 CHECK_SERVICE="/etc/systemd/system/paranoid-mysterium-check.service"
 CHECK_TIMER="/etc/systemd/system/paranoid-mysterium-check.timer"
+MANAGE_SYSTEMD="${MANAGE_SYSTEMD:-1}"
 DEFAULT_TEST_PORT=10899
 
 usage() {
@@ -106,6 +107,9 @@ PYEOF
 
 install_health_monitor() {
     local test_port="$1"
+    if [ "$MANAGE_SYSTEMD" != "1" ]; then
+        return 0
+    fi
     mkdir -p "$STATE_DIR"
 
     cat <<'CHECK_EOF' > "$CHECK_SCRIPT"
@@ -204,9 +208,67 @@ EOF
 }
 
 remove_health_monitor() {
+    if [ "$MANAGE_SYSTEMD" != "1" ]; then
+        return 0
+    fi
     systemctl disable --now paranoid-mysterium-check.timer >/dev/null 2>&1 || true
     rm -f "$CHECK_TIMER" "$CHECK_SERVICE" "$CHECK_SCRIPT" "$HEALTH_FILE"
     systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+warn_if_hosting_exit() {
+    local expected_country="$1"
+    python3 - "$HEALTH_FILE" "$expected_country" <<'PYEOF' || true
+import json, sys, urllib.request
+from pathlib import Path
+
+health_path = Path(sys.argv[1])
+expected_cc = sys.argv[2].strip().upper()
+if not health_path.is_file():
+    sys.exit(0)
+try:
+    health = json.loads(health_path.read_text(encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+ip = (health.get("exit_ip") or "").strip()
+if not ip:
+    print("[UWAGA] Nie udało się odczytać wyjściowego IP po starcie — sprawdź połączenie Mysterium (status).", file=sys.stderr)
+    sys.exit(0)
+
+try:
+    url = f"http://ip-api.com/json/{ip}?fields=status,countryCode,isp,org,as,asname,hosting,proxy,mobile,query"
+    with urllib.request.urlopen(url, timeout=5) as resp:
+        info = json.loads(resp.read().decode("utf-8"))
+except Exception:
+    sys.exit(0)
+
+if info.get("status") != "success":
+    sys.exit(0)
+
+is_hosting = bool(info.get("hosting"))
+is_proxy = bool(info.get("proxy"))
+cc = str(info.get("countryCode") or "").upper()
+asn = str(info.get("as") or "")
+isp = str(info.get("isp") or "")
+org = str(info.get("org") or "")
+asname = str(info.get("asname") or "")
+haystack = f"{asn} {isp} {org} {asname}".lower()
+hosting_keywords = ("hosting", "datacenter", "data center", "cloud", "vps", "server", "hetzner", "ovh", "digitalocean", "m247", "rent ")
+keyword_hit = any(kw in haystack for kw in hosting_keywords)
+
+if is_hosting or is_proxy or keyword_hit:
+    print(
+        f"[UWAGA] Wyjściowe IP {ip} ({asn or isp}) należy do sieci hostingowej/proxy "
+        f"(hosting={is_hosting}, proxy={is_proxy}) — to NIE jest łącze domowe (residential). "
+        f"Konfiguracja pozostaje aktywna (tylko ostrzeżenie).",
+        file=sys.stderr,
+    )
+if cc and expected_cc and cc != expected_cc:
+    print(
+        f"[UWAGA] Kraj wyjściowego IP ({cc}) różni się od --country ({expected_cc}).",
+        file=sys.stderr,
+    )
+PYEOF
 }
 
 backup_singbox_config() {
@@ -598,6 +660,9 @@ state_obj = {
     "mtu": wg["mtu"],
     "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
 }
+for keep_key in ("owner_bundle_user", "owner_bundle_id"):
+    if keep_key in state_prev:
+        state_obj[keep_key] = state_prev[keep_key]
 tmp_st = state_path.with_suffix(".tmp")
 tmp_st.write_text(json.dumps(state_obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 os.chmod(tmp_st, 0o600)
@@ -626,7 +691,8 @@ PYEOF
         # Jednorazowy check po starcie, aby status od razu miał aktualny stan
         sleep 1
         "$CHECK_SCRIPT" || true
-        echo "[OK] sing-box aktywny z wyjściem Mysterium Residential."
+        warn_if_hosting_exit "$country"
+        echo "[OK] sing-box aktywny z wyjściem Mysterium."
     else
         echo "[OK] Konfiguracja zwalidowana (--no-restart: usługa sing-box nie została zrestartowana)."
     fi
