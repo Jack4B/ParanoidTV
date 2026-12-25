@@ -17,25 +17,65 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
+import androidx.tv.material3.Text
 import com.paranoidtv.app.BuildConfig
 import com.paranoidtv.app.privacy.MemoryLogStore
 import com.paranoidtv.app.transfer.ConfigImporter
+import com.paranoidtv.app.ui.components.ParanoidFocusableCard
+import com.paranoidtv.app.ui.theme.ParanoidPalette
 import com.paranoidtv.app.ui.theme.ParanoidTVTheme
 import com.paranoidtv.app.vpn.ParanoidVpnService
 import com.paranoidtv.app.vpn.TunnelStateHolder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
+    private sealed class PendingImportAction(val summary: ViewImportHelper.PendingSummary) {
+        class DeepLink(val rawUri: String, summary: ViewImportHelper.PendingSummary) : PendingImportAction(summary)
+        class FileUri(val uri: Uri, summary: ViewImportHelper.PendingSummary) : PendingImportAction(summary)
+    }
+
     private var lastBackEventTime = 0L
     private var requestedNotifications = false
+    private var lastHandledViewIntentSignature: String? = null
     private val importBannerState = mutableStateOf<String?>(null)
+    private val pendingViewImportState = mutableStateOf<PendingImportAction?>(null)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -73,27 +113,72 @@ class MainActivity : ComponentActivity() {
         }
         super.onCreate(savedInstanceState)
 
-        handleViewIntent(intent)
+        lastHandledViewIntentSignature = savedInstanceState?.getString(STATE_LAST_VIEW_INTENT_SIG)
+        if (savedInstanceState == null) {
+            handleViewIntent(intent)
+        }
 
         setContent {
             ParanoidTVTheme {
-                PlatformRoot(
-                    onConnect = { requestConnect() },
-                    onDisconnect = { ParanoidVpnService.stop(this) },
-                    onReleaseKillSwitch = { ParanoidVpnService.releaseKillSwitch(this) },
-                    onMeasurePing = { ParanoidVpnService.measurePing(this) },
-                    onPickConfigFile = { launchConfigPicker() },
-                    onImportRawText = { raw, name -> importRawConfig(raw, name) },
-                    importBanner = importBannerState.value,
-                    onClearImportBanner = { importBannerState.value = null },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    PlatformRoot(
+                        onConnect = { requestConnect() },
+                        onDisconnect = { ParanoidVpnService.stop(this@MainActivity) },
+                        onReleaseKillSwitch = { ParanoidVpnService.releaseKillSwitch(this@MainActivity) },
+                        onMeasurePing = { ParanoidVpnService.measurePing(this@MainActivity) },
+                        onPickConfigFile = { launchConfigPicker() },
+                        onImportRawText = { raw, name -> importRawConfig(raw, name) },
+                        importBanner = null,
+                        onClearImportBanner = { importBannerState.value = null },
+                    )
+
+                    // Globalny baner wyniku importu — widoczny niezależnie od otwartego ekranu (TV i Mobile)
+                    val banner = importBannerState.value
+                    if (!banner.isNullOrBlank()) {
+                        GlobalImportResultBanner(
+                            message = banner,
+                            isMobile = BuildConfig.IS_MOBILE_UI,
+                            onDismiss = { importBannerState.value = null },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .then(if (BuildConfig.IS_MOBILE_UI) Modifier.statusBarsPadding() else Modifier)
+                                .padding(horizontal = if (BuildConfig.IS_MOBILE_UI) 16.dp else 48.dp, vertical = 14.dp),
+                        )
+                    }
+
+                    // Ekran potwierdzenia importu z linku paranoid(s):// lub pliku ACTION_VIEW (domyślny fokus: Anuluj)
+                    val pending = pendingViewImportState.value
+                    if (pending != null) {
+                        ViewImportConfirmDialog(
+                            summary = pending.summary,
+                            onCancel = { pendingViewImportState.value = null },
+                            onConfirm = {
+                                pendingViewImportState.value = null
+                                when (pending) {
+                                    is PendingImportAction.DeepLink -> importRawConfig(pending.rawUri, null)
+                                    is PendingImportAction.FileUri -> importFromUri(pending.uri)
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        lastHandledViewIntentSignature?.let { outState.putString(STATE_LAST_VIEW_INTENT_SIG, it) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // Nowy jawny intent od użytkownika może mieć nawet taki sam URI — wyczyść poprzednią sygnaturę,
+        // jeśli sam intent nie był wcześniej oznaczony jako obsłużony.
+        if (!intent.getBooleanExtra(EXTRA_VIEW_INTENT_HANDLED, false)) {
+            lastHandledViewIntentSignature = null
+        }
         handleViewIntent(intent)
     }
 
@@ -152,7 +237,7 @@ class MainActivity : ComponentActivity() {
                 arrayOf("text/plain", "application/octet-stream", "application/x-wireguard-config", "*/*"),
             )
         }.onFailure {
-            importBannerState.value = "Brak systemowego menedżera plików — użyj opcji Importuj przez QR lub Schowek."
+            importBannerState.value = "✗ Brak systemowego menedżera plików — użyj opcji Importuj przez QR lub Schowek."
         }
     }
 
@@ -169,11 +254,40 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleViewIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_VIEW) return
+        if (intent == null) return
+        val dataStr = intent.dataString
+        val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        val alreadyHandled = intent.getBooleanExtra(EXTRA_VIEW_INTENT_HANDLED, false)
+
+        if (!ViewImportHelper.shouldHandleViewIntent(
+                action = intent.action,
+                dataString = dataStr,
+                launchedFromHistory = fromHistory,
+                alreadyMarkedHandled = alreadyHandled,
+                lastHandledSignature = lastHandledViewIntentSignature,
+            )
+        ) {
+            return
+        }
+
         val uri = intent.data ?: return
-        when (uri.scheme?.lowercase()) {
-            "paranoid", "paranoids" -> importRawConfig(uri.toString(), null)
-            "file", "content" -> importFromUri(uri)
+        val displayName = if (uri.scheme.equals("content", ignoreCase = true) ||
+            uri.scheme.equals("file", ignoreCase = true)
+        ) {
+            resolveDisplayName(uri)
+        } else {
+            null
+        }
+        val summary = ViewImportHelper.describeUri(uri.toString(), displayName) ?: return
+
+        // Oznacz intent jako obsłużony zanim użytkownik potwierdzi lub odrzuci — brak ponownego przetwarzania przy odtworzeniu.
+        lastHandledViewIntentSignature = ViewImportHelper.intentSignature(intent.action, dataStr)
+        intent.putExtra(EXTRA_VIEW_INTENT_HANDLED, true)
+        intent.data = null
+
+        pendingViewImportState.value = when (summary.kind) {
+            ViewImportHelper.SourceKind.DEEP_LINK -> PendingImportAction.DeepLink(uri.toString(), summary)
+            ViewImportHelper.SourceKind.FILE_URI -> PendingImportAction.FileUri(uri, summary)
         }
     }
 
@@ -211,5 +325,167 @@ class MainActivity : ComponentActivity() {
             }
         }
         return uri.lastPathSegment
+    }
+
+    companion object {
+        private const val STATE_LAST_VIEW_INTENT_SIG = "state_last_view_intent_sig"
+        private const val EXTRA_VIEW_INTENT_HANDLED = "com.paranoidtv.app.EXTRA_VIEW_INTENT_HANDLED"
+    }
+}
+
+@Composable
+private fun GlobalImportResultBanner(
+    message: String,
+    isMobile: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isErr = message.startsWith("✗")
+    val accent = if (isErr) ParanoidPalette.StatusDanger else ParanoidPalette.StatusConnected
+    val bg = if (isErr) ComposeColor(0xFF281216) else ComposeColor(0xFF0E241C)
+
+    LaunchedEffect(message) {
+        delay(8_000)
+        onDismiss()
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onDismiss)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = message,
+            color = ParanoidPalette.TextPrimary,
+            fontSize = if (isMobile) 13.sp else 15.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = "OK",
+            color = accent,
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun ViewImportConfirmDialog(
+    summary: ViewImportHelper.PendingSummary,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val cancelFocus = remember { FocusRequester() }
+    LaunchedEffect(summary) {
+        delay(80)
+        runCatching { cancelFocus.requestFocus() }
+    }
+
+    val isLink = summary.kind == ViewImportHelper.SourceKind.DEEP_LINK
+    val sourceHeading = if (isLink) "Serwer (host)" else "Nazwa pliku"
+
+    Dialog(onDismissRequest = onCancel) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(ParanoidPalette.SurfaceCard)
+                .border(1.dp, ParanoidPalette.StatusWarn.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Potwierdź import konfiguracji VPN",
+                color = ParanoidPalette.TextPrimary,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ParanoidPalette.BgCanvas)
+                    .border(1.dp, ParanoidPalette.BorderSubtle, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = sourceHeading,
+                    color = ParanoidPalette.TextSecondary,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Text(
+                    text = summary.displayTarget,
+                    color = ParanoidPalette.AccentCyan,
+                    fontSize = 14.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Text(
+                text = "Uwaga: import tej konfiguracji zmieni serwer VPN oraz sposób kierowania całego ruchu sieciowego. Kontynuuj wyłącznie dla zaufanego źródła.",
+                color = ParanoidPalette.StatusWarn,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ParanoidFocusableCard(
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(cancelFocus),
+                    containerColor = ParanoidPalette.SurfaceCardElevated,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Anuluj",
+                            color = ParanoidPalette.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                ParanoidFocusableCard(
+                    onClick = onConfirm,
+                    modifier = Modifier.weight(1f),
+                    containerColor = ComposeColor(0xFF15382B),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Importuj",
+                            color = ParanoidPalette.StatusConnected,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

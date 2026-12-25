@@ -181,25 +181,28 @@ object AutoConfigBundle {
             return Result.failure(IllegalArgumentException("Nieprawidłowy format pakietu auto-konfiguracji (oczekiwano JSON)."))
         }
 
-        val plainJson = if (root.optString("alg").equals("aes-256-gcm", ignoreCase = true)) {
-            if (passphrase.isNullOrBlank()) {
-                return Result.failure(IllegalArgumentException("Ten pakiet jest zaszyfrowany — podaj kod dostępu (PIN/hasło)."))
-            }
-            val decrypted = decryptEnvelope(root, passphrase)
-                .recoverCatching { err ->
-                    val upper = passphrase.trim().uppercase()
-                    if (upper != passphrase) {
-                        decryptEnvelope(root, upper).getOrThrow()
-                    } else {
-                        throw err
-                    }
+        if (!root.optString("alg").equals("aes-256-gcm", ignoreCase = true)) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Odrzucono nieszyfrowany pakiet auto-konfiguracji — wymagane szyfrowanie AES-256-GCM.",
+                ),
+            )
+        }
+        if (passphrase.isNullOrBlank()) {
+            return Result.failure(IllegalArgumentException("Ten pakiet jest zaszyfrowany — podaj kod dostępu (PIN/hasło)."))
+        }
+        val decrypted = decryptEnvelope(root, passphrase)
+            .recoverCatching { err ->
+                val upper = passphrase.trim().uppercase()
+                if (upper != passphrase) {
+                    decryptEnvelope(root, upper).getOrThrow()
+                } else {
+                    throw err
                 }
-                .getOrElse { return Result.failure(it) }
-            runCatching { JSONObject(decrypted) }.getOrElse {
-                return Result.failure(IllegalArgumentException("Błędny kod dostępu lub uszkodzony pakiet konfiguracji."))
             }
-        } else {
-            root
+            .getOrElse { return Result.failure(it) }
+        val plainJson = runCatching { JSONObject(decrypted) }.getOrElse {
+            return Result.failure(IllegalArgumentException("Błędny kod dostępu lub uszkodzony pakiet konfiguracji."))
         }
 
         val name = plainJson.optString("name").ifBlank { "Pakiet Auto-Config" }
