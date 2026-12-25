@@ -77,6 +77,13 @@
   - **Parsery i katalog krajów:** sumowanie powtórzonych linii `Address`, `DNS` i `AllowedIPs` w `WireGuardParser`; priorytet MTU (`ręczne > MTU z .conf > 1280`) + opcja `Auto` w UI; przechowywanie hosta IPv6 bez nawiasów i dodawanie nawiasów w wyświetlaniu oraz AmneziaWG INI; `VpsUriParser` przyjmuje spacje w `#nazwa`, odrzuca `security=none`, nieobsługiwany `type` i `reality` bez `pbk`, dekoduje `%3D` w `ss://`; `CountryCatalog` nie dopasowuje zwykłych słów (np. `"Serwer at home"` → `"Własny serwer"`).
   - **CI, skrypty i QR LAN:** przypięcie `sing-box-xhttp` do pełnego SHA w jednym pliku `scripts/sing-box-xhttp.sha` (używanym przez `ci.yml`, cache i `build_libbox.sh` z weryfikacją `HEAD`); przerywanie builda z tagu `v*` bez klucza podpisu; `contents: write` wyłącznie w jobie `publish-release`; usunięcie debug APK z GitHub Releases; obsługa `vps_nodes` w `scripts/build_autoconfig_bundle.py`; bezpieczna obsługa `/status/<16 hex>.json` bez możliwości wyjścia poza katalog w `scripts/oracle_autoconfig_setup.sh`; utwardzenie `LanImportServer` (token 10 znaków, auto-zamknięcie po 10 błędnych próbach, limit równoczesnych połączeń).
   - **Uwaga o `AUTOCONFIG_BASE_URL`:** wartość zmiennej `AUTOCONFIG_BASE_URL` jest kompilowana bezpośrednio do `BuildConfig` publicznego APK — **nie jest tajna** i nie może być traktowana jako sekret.
+- [x] **Etap 21 (`v0.7.1` + utwardzenie VPS):**
+  - Zakończono i wydano `v0.7.1` (`versionCode 710`): synchronizacja flag Keystore przy odzyskiwaniu z trybu awaryjnego RAM, zaostrzona klasyfikacja `CountryCatalog`, bezwyścigowy cykl życia `ParanoidVpnService` (`ACTION_PING`/`ACTION_RELOAD` vs `ACTION_STOP`), wspólny neutralny nagłówek `User-Agent: Mozilla/5.0` na wszystkich połączeniach `HttpURLConnection` (`HttpPrivacy`).
+  - Utwardzono skrypty VPS (`scripts/oracle_vless_reality_setup.sh`, `scripts/oracle_mysterium_setup.sh`): dodano blokadę ruchu VLESS do adresów prywatnych i loopback (`resolve ipv4_only` + `ip_is_private: true -> reject` przed regułami `direct`), idempotentne zarządzanie dodatkowym wyjściem WireGuard Mysterium z kopią zapasową `chmod 600`, walidacją kluczy 32B base64, automatycznym rollbackiem stanu i konfiguracji oraz ostrzeżeniem o sieci hostingowej.
+- [x] **Etap 22 (`feat/provider-label`, `v0.7.2` / `versionCode 720`):**
+  - Etykiety dostawców przy wielu profilach w tym samym kraju (`WireGuardProfile.displayLabelIn` / `displayLabelWithFlagIn`): różni dostawcy w jednym kraju wyświetlają nazwę dostawcy (np. `"Polska • Proton VPN"`, `"Polska • Mysterium"`), numery `#1`/`#2` pojawiają się wyłącznie przy zgodnym kraju i dostawcy, a przy jednym profilu w kraju zostaje sama nazwa kraju (`"Polska"`).
+  - Spójna nazwa na dashboardzie, liście profili i w powiadomieniu foreground (`ParanoidVpnService`) w obu flavorach (TV + Mobile) z zabezpieczeniem przed łamaniem układu przy długich nazwach (`maxLines = 1, overflow = TextOverflow.Ellipsis`, `widthIn`).
+  - `TunnelDiagnostics.formatChainingAntiDpiDetail`: wyświetla dostawcę z aktywnego profilu (`VPS → Mysterium`, `VPS → Proton VPN`) zamiast stałego `"VPS → Proton"`, bez zmian w formacie pakietów ani zapisanych danych.
 
 ## Kolejne kroki (do zrobienia przed wydaniem na Leelbox L1)
 
@@ -95,4 +102,4 @@
 3. `AGENTS.md`
 
 ---
-*Ostatnia aktualizacja: grudzień 2026 (Etapy 0–20 ukończone — 18-punktowe utwardzenie po code review na gałęzi `fix/review-0.6.1`)*
+*Ostatnia aktualizacja: grudzień 2026 (Etapy 0–22 ukończone — `v0.7.1` wydane, VPS utwardzony, `v0.7.2` etykiety dostawców i diagnostyka na gałęzi `feat/provider-label`)*

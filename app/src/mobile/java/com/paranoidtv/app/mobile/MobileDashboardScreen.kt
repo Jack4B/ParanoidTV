@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -161,9 +162,9 @@ fun MobileDashboardScreen(
         ?: "Reality"
 
     // 3-węzłowa / 2-węzłowa wizualna trasa dopasowana do aktywnego trybu
-    val (routeNodes, routeEdges) = remember(settings.maskingMode, activeProfile?.id, settings.vpsConfig?.sni) {
+    val (routeNodes, routeEdges) = remember(settings.maskingMode, activeProfile?.id, settings.profiles, settings.vpsConfig?.sni) {
         val exitTitle = activeProfile?.displayLabelIn(settings.profiles) ?: "Wyjście"
-        val exitSub = activeProfile?.provider?.substringBefore(' ') ?: "VPN"
+        val exitSub = activeProfile?.displayProvider?.substringBefore(' ') ?: "VPN"
         when (settings.maskingMode) {
             MaskingMode.CHAINING -> Pair(
                 listOf(
@@ -638,6 +639,9 @@ fun MobileDashboardScreen(
                                         color = if (selected) MobilePalette.TextPrimary else MobilePalette.TextSecondary,
                                         fontSize = 13.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 190.dp),
                                     )
                                     SignalDot(
                                         color = when {

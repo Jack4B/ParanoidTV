@@ -34,6 +34,19 @@ object TunnelDiagnostics {
         val hasFailures: Boolean get() = items.any { it.status == CheckStatus.FAIL }
     }
 
+    internal fun formatChainingAntiDpiDetail(settings: ParanoidSettingsState): String {
+        val active = settings.activeProfile
+        val isSrvChain = active?.isServerChained == true
+        val providerName = active?.displayProvider ?: "VPN"
+        val label = if (isSrvChain) {
+            "Server Chaining (VPS → $providerName)"
+        } else {
+            "Chaining (VPS → $providerName)"
+        }
+        val sni = settings.vpsConfig?.sni?.takeIf { it.isNotBlank() }
+        return "$label${sni?.let { " • SNI: $it" } ?: ""}"
+    }
+
     suspend fun run(
         context: Context,
         settings: ParanoidSettingsState,
@@ -105,7 +118,6 @@ object TunnelDiagnostics {
         items += when (mode) {
             MaskingMode.CHAINING -> {
                 val isSrvChain = settings.activeProfile?.isServerChained == true
-                val label = if (isSrvChain) "Server Chaining (VPS → Proton)" else "Chaining (VPS → Proton)"
                 val ok = if (isSrvChain) {
                     settings.activeProfile != null
                 } else {
@@ -113,7 +125,7 @@ object TunnelDiagnostics {
                 }
                 CheckItem(
                     title = "Maskowanie Anti-DPI",
-                    detail = "$label${sni?.let { " • SNI: $it" } ?: ""}",
+                    detail = formatChainingAntiDpiDetail(settings),
                     status = if (ok) CheckStatus.PASS else CheckStatus.FAIL,
                 )
             }

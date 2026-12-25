@@ -356,11 +356,13 @@ class ParanoidVpnService :
             return@withLock
         }
         val profile = settings.activeProfile
+        val activeLabel = profile?.displayLabelIn(settings.profiles) ?: settings.vpsConfig?.label
+        val activeLabelWithFlag = profile?.displayLabelWithFlagIn(settings.profiles) ?: settings.vpsConfig?.label
 
         TunnelStateHolder.update {
             it.copy(
                 status = TunnelStatus.STARTING,
-                activeProfileName = profile?.displayNameWithFlag ?: settings.vpsConfig?.label,
+                activeProfileName = activeLabelWithFlag,
                 activeMode = settings.maskingMode,
                 pingMs = null,
                 errorMessage = null,
@@ -431,11 +433,11 @@ class ParanoidVpnService :
 
             SecureStorage.startedByUser = true
             startTelemetryClient()
-            promoteToForeground(getString(R.string.status_connected))
+            promoteToForeground(formatConnectedNotificationText(getString(R.string.status_connected), activeLabel))
             TunnelStateHolder.update {
                 it.copy(
                     status = TunnelStatus.STARTED,
-                    activeProfileName = profile?.displayNameWithFlag ?: settings.vpsConfig?.label,
+                    activeProfileName = activeLabelWithFlag,
                     activeMode = generated.activeMode,
                     activeEndpoint = profile?.endpointDisplay ?: settings.vpsConfig?.endpointDisplay,
                     tunIp = profile?.ipv4Address() ?: "172.19.0.1",
@@ -494,9 +496,12 @@ class ParanoidVpnService :
 
             val securedSingbox = BridgeAuth.applyToSingbox(generated.singboxJson)
             commandServer?.startOrReloadService(securedSingbox, buildOverrideOptions())
+            val reloadedLabel = profile?.displayLabelIn(settings.profiles) ?: settings.vpsConfig?.label
+            val reloadedLabelWithFlag = profile?.displayLabelWithFlagIn(settings.profiles) ?: settings.vpsConfig?.label
+            promoteToForeground(formatConnectedNotificationText(getString(R.string.status_connected), reloadedLabel))
             TunnelStateHolder.update {
                 it.copy(
-                    activeProfileName = profile?.displayNameWithFlag ?: settings.vpsConfig?.label,
+                    activeProfileName = reloadedLabelWithFlag,
                     activeMode = generated.activeMode,
                     activeEndpoint = profile?.endpointDisplay ?: settings.vpsConfig?.endpointDisplay,
                     tunIp = profile?.ipv4Address() ?: "172.19.0.1",
@@ -780,6 +785,14 @@ class ParanoidVpnService :
         const val ACTION_RELOAD = "com.paranoidtv.app.ACTION_RELOAD"
         const val ACTION_PING = "com.paranoidtv.app.ACTION_PING"
         const val ACTION_RELEASE_KILL_SWITCH = "com.paranoidtv.app.ACTION_RELEASE_KILL_SWITCH"
+
+        internal fun formatConnectedNotificationText(
+            connectedLabel: String,
+            profileLabel: String?,
+        ): String {
+            val clean = profileLabel?.trim()?.takeIf { it.isNotEmpty() } ?: return connectedLabel
+            return "$connectedLabel • $clean"
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, ParanoidVpnService::class.java).setAction(ACTION_START)

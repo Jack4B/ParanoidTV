@@ -48,8 +48,8 @@ android {
         // Target devices: Leelbox L1 (Android TV 12, API 31) & Realme GT 7T (Android 15, API 35).
         minSdk = 26
         targetSdk = 36
-        versionCode = 710
-        versionName = "0.7.1"
+        versionCode = 720
+        versionName = "0.7.2"
         base.archivesName.set("ParanoidTV-${versionName}")
 
         buildConfigField("boolean", "HAS_LIBBOX_NATIVE", hasLibboxAar.toString())

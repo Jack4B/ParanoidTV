@@ -629,7 +629,7 @@ fun MobileProfilesScreen(
             titleContentColor = MobilePalette.TextPrimary,
             textContentColor = MobilePalette.TextSecondary,
             title = { Text("Usunąć profil?", fontWeight = FontWeight.Bold) },
-            text = { Text("Profil „${target.displayNameWithFlag}” oraz jego klucze zostaną trwale usunięte z Android Keystore.") },
+            text = { Text("Profil „${target.displayLabelWithFlagIn(settings.profiles)}” oraz jego klucze zostaną trwale usunięte z Android Keystore.") },
             confirmButton = {
                 Button(
                     onClick = {

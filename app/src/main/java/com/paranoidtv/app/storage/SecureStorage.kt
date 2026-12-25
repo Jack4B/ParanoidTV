@@ -508,7 +508,8 @@ object SecureStorage {
             resolvedIncoming = addedOrUpdated
             mergedProfiles = mutable
         }
-        val nextSelected = resolvedIncoming.firstOrNull()?.id
+        val nextSelected = currentState.selectedProfileId?.takeIf { id -> resolvedIncoming.any { it.id == id } }
+            ?: resolvedIncoming.firstOrNull()?.id
             ?: currentState.selectedProfileId?.takeIf { id -> mergedProfiles.any { it.id == id } }
             ?: mergedProfiles.firstOrNull()?.id
 

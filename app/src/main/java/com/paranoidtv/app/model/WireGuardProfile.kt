@@ -86,16 +86,39 @@ data class WireGuardProfile(
     val displayNameWithFlag: String
         get() = "$flagEmoji $displayName"
 
+    /** Znormalizowana nazwa dostawcy wyświetlana w UI i diagnostyce (np. "Proton VPN", "Mysterium"). */
+    val displayProvider: String
+        get() = provider.trim().ifEmpty { "WireGuard" }
+
     /**
-     * Gdy na liście jest wiele profili z tego samego kraju (np. dwa serwery w Polsce),
-     * dopisuje dyskretny numer ("Polska #1", "Polska #2"); przy jednym serwerze pokazuje samo "Polska".
+     * Nazwa wyświetlana profilu w kontekście całej listy:
+     * - 1 profil w kraju -> samo "Polska"
+     * - wiele profili w tym samym kraju od różnych dostawców -> "Polska • Proton VPN", "Polska • Mysterium"
+     *   (numery #1, #2 dopisywane tylko przy zgodnym kraju i dostawcy, np. "Polska • Proton VPN #1")
+     * - wiele profili w tym samym kraju od tego samego dostawcy -> "Polska #1", "Polska #2"
      */
     fun displayLabelIn(allProfiles: List<WireGuardProfile>): String {
         val sameCountry = allProfiles.filter { it.displayName == displayName }
         if (sameCountry.size <= 1) return displayName
+
+        val distinctProviders = sameCountry.map { it.displayProvider.lowercase() }.distinct()
+        if (distinctProviders.size > 1) {
+            val sameCountryAndProvider = sameCountry.filter {
+                it.displayProvider.equals(displayProvider, ignoreCase = true)
+            }
+            val base = "$displayName • $displayProvider"
+            if (sameCountryAndProvider.size <= 1) return base
+            val idx = sameCountryAndProvider.indexOfFirst { it.id == id }
+            return if (idx >= 0) "$base #${idx + 1}" else base
+        }
+
         val idx = sameCountry.indexOfFirst { it.id == id }
         return if (idx >= 0) "$displayName #${idx + 1}" else displayName
     }
+
+    /** Nazwa profilu z flagą i ewentualnym dostawcą/numerem w kontekście całej listy. */
+    fun displayLabelWithFlagIn(allProfiles: List<WireGuardProfile>): String =
+        "$flagEmoji ${displayLabelIn(allProfiles)}"
 
     fun ipv4Address(): String =
         addresses.firstOrNull { !it.contains(':') }?.substringBefore('/') ?: "10.2.0.2"

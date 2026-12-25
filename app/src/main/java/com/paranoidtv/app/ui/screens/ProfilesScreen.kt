@@ -521,7 +521,14 @@ fun ProfilesScreen(
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(profile.displayNameWithFlag, color = ParanoidPalette.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = profile.displayLabelWithFlagIn(settings.profiles),
+                    color = ParanoidPalette.TextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     text = "${profile.provider} • ${profile.endpointDisplay}",
                     color = ParanoidPalette.TextSecondary,
