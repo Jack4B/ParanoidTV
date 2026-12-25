@@ -41,4 +41,11 @@ class AppUpdaterTest {
             tvUrl,
         )
     }
+
+    @Test
+    fun buildConfigMatchesRelease071Metadata() {
+        assertEquals("0.7.1", BuildConfig.VERSION_NAME)
+        assertEquals(710, BuildConfig.VERSION_CODE)
+        assertTrue(AppUpdater.isNewerSemver(BuildConfig.VERSION_NAME, "0.7.0"))
+    }
 }
